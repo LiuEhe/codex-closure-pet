@@ -1,0 +1,42 @@
+import { app, protocol } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+export const page = 'pet://app/index.html'
+
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'pet',
+  privileges: { standard: true, secure: true, supportFetchAPI: true },
+}])
+
+const mime: Record<string, string> = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8',
+  json: 'application/json', atlas: 'text/plain; charset=utf-8',
+  png: 'image/png', ogg: 'audio/ogg', woff2: 'font/woff2',
+}
+const assets = /^(?:\/assets\/(?:spine\/ac_s_closur_spine\.(?:atlas|json|png)|vendor\/spine-(?:webgl|canvas)\.js|audio\/(?:click|coin|fail|turnfail)\.ogg|fonts\/ark-pixel-12px-zh_hans\.woff2))$/
+
+export function registerResources(materialRoot: string) {
+  const root = app.getAppPath()
+  protocol.handle('pet', async (request) => {
+    const url = new URL(request.url)
+    if (url.host !== 'app' || url.username || url.password || request.method !== 'GET') {
+      return new Response(null, { status: 404 })
+    }
+    let file: string
+    if (url.pathname === '/index.html') file = join(root, 'src', 'renderer', 'index.html')
+    else if (url.pathname === '/pet.js') file = join(root, 'assets', 'pet.js')
+    else if (assets.test(url.pathname)) {
+      file = join(materialRoot, url.pathname.slice('/assets/'.length))
+    } else return new Response(null, { status: 404 })
+
+    try {
+      const bytes = await readFile(file)
+      return new Response(new Uint8Array(bytes), {
+        headers: { 'Content-Type': mime[file.split('.').at(-1)!], 'X-Content-Type-Options': 'nosniff' },
+      })
+    } catch {
+      return new Response(null, { status: 404 })
+    }
+  })
+}

@@ -1,0 +1,20 @@
+{
+  "name": "closure-pet-local",
+  "interface": {
+    "displayName": "Codex Closure Pet (Local)"
+  },
+  "plugins": [
+    {
+      "name": "codex-closure-pet",
+      "source": {
+        "source": "local",
+        "path": "./codex-plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

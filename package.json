@@ -1,50 +1,29 @@
 {
-  "name": "dsh-closure-pet",
-  "version": "1.0.0",
-  "description": "可露希尔桌宠：豪堪小动画、余额与花费提示",
+  "name": "codex-closure-pet",
+  "productName": "Codex Closure Pet",
+  "version": "1.0.2",
+  "description": "Windows 上与 Codex 联动的可露希尔桌宠",
+  "private": true,
   "type": "module",
-  "main": "lib/index.js",
-  "exports": {
-    ".": "./lib/index.js",
-    "./icon": "./icon.png",
-    "./package.json": "./package.json",
-    "./locale/*": "./locale/*"
-  },
-  "icon": "./icon.png",
-  "files": [
-    "locale",
-    "lib",
-    "assets",
-    "icon.png",
-    "cordis.patch.yml",
-    "README.md",
-    "NOTICE.md",
-    "LICENSE"
-  ],
-  "keywords": [
-    "dsh-plugin",
-    "desktop-pet",
-    "spine",
-    "arknights",
-    "closure",
-    "pixel-art"
-  ],
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    }
-  },
-  "engines": {
-    "dsh": ">=0.2.0"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/fengshiyangrouguan/dsh-closure-pet.git"
-  },
-  "homepage": "https://github.com/fengshiyangrouguan/dsh-closure-pet#readme",
-  "bugs": {
-    "url": "https://github.com/fengshiyangrouguan/dsh-closure-pet/issues"
-  },
+  "main": "build/main/index.js",
   "license": "MIT",
-  "author": "FSYRG"
+  "author": "FSYRG",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node --check assets/pet.js",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:electron": "npm run build && node tests/run-electron.mjs",
+    "verify:assets": "node --test tests/assets.test.mjs",
+    "dist:win": "npm run verify:assets && npm run build && electron-builder --win nsis --x64 --publish never",
+    "assets:import": "node scripts/import-assets.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "typescript": "5.9.3"
+  }
 }

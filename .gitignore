@@ -1,4 +1,9 @@
 node_modules/
+build/
+dist/
+.npm-cache/
+.electron-cache/
+.builder-cache/
 *.log
 .DS_Store
 Thumbs.db

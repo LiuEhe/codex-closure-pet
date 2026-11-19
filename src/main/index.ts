@@ -1,0 +1,160 @@
+import { app, Menu, Tray, nativeImage } from 'electron'
+import { appendFileSync, mkdirSync, statSync, truncateSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { registerResources } from './resources.js'
+import { createPetWindow } from './window.js'
+import { loadSettings, writeJson } from './settings.js'
+import type { Activity, Feedback, PetView } from '../pet/types.js'
+import { PetStateMachine } from '../pet/state-machine.js'
+import { openBridge } from '../bridge/server.js'
+import { prepareMaterialDirectory } from './material-setup.js'
+
+const options = new Set(process.argv.slice(app.isPackaged ? 1 : 2))
+app.setAppUserModelId('io.codexclosurepet.desktop')
+const smokeData = !app.isPackaged && process.env.CLOSURE_PET_TEST_DATA
+if (smokeData) app.setPath('userData', resolve(smokeData))
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  void app.whenReady().then(start).catch((error: unknown) => {
+    console.error('Codex Closure Pet startup failed', error)
+    app.quit()
+  })
+}
+
+async function start() {
+  const directory = app.getPath('userData')
+  mkdirSync(directory, { recursive: true })
+  const logPath = join(directory, 'pet.log')
+  const log = (message: string) => {
+    try {
+      if ((statSync(logPath, { throwIfNoEntry: false })?.size ?? 0) >= 128 * 1024) truncateSync(logPath)
+      appendFileSync(logPath, new Date().toISOString() + ' ' + message + '\n')
+    } catch { console.warn(message) }
+  }
+  const materialRoot = await prepareMaterialDirectory(directory, log)
+  if (!materialRoot) {
+    app.quit()
+    return
+  }
+  const settingsPath = join(directory, 'settings.json')
+  const settings = loadSettings(settingsPath, log)
+  let saveTimer: NodeJS.Timeout | undefined
+  function flush() {
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    try { writeJson(settingsPath, settings) } catch { log('保存桌宠设置失败') }
+  }
+  function save() {
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(flush, 250)
+  }
+
+  let snapshot: PetView = { activity: 'IDLE' }
+  const machine = new PetStateMachine()
+  const icon = nativeImage.createFromPath(app.isPackaged
+    ? join(process.resourcesPath, 'app-icon.ico')
+    : join(app.getAppPath(), 'packaging', 'app-icon.ico'))
+  if (icon.isEmpty()) throw new Error('Cannot load the Closure Pet application icon')
+
+  registerResources(materialRoot)
+  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon)
+  const { win, send } = desktop
+  function publish() {
+    const next = machine.view()
+    if (next.activity === snapshot.activity && next.feedback?.sequence === snapshot.feedback?.sequence) return
+    snapshot = next
+    send('pet:view', next)
+  }
+  const stateTimer = setInterval(publish, 150)
+  let closing = false
+  let closeBridge: (() => void) | undefined
+  let retry: NodeJS.Timeout | undefined
+  async function connectBridge() {
+    try {
+      closeBridge = await openBridge(join(directory, 'bridge.json'), (event) => {
+        machine.ingest(event)
+        publish()
+      }, log)
+      if (closing) closeBridge()
+    } catch {
+      log('无法启动 Codex 事件桥，将稍后重试')
+      if (!closing) retry = setTimeout(() => void connectBridge(), 5000)
+    }
+  }
+  void connectBridge()
+  let demo = 0
+  let demoTimer: NodeJS.Timeout | undefined
+  function preview(activity: Activity, kind?: Feedback) {
+    const sentAt = Date.now()
+    const session = 'demo-' + (++demo)
+    clearTimeout(demoTimer)
+    if (demo > 1) machine.ingest({ kind: 'session-end', session: 'demo-' + (demo - 1), sentAt })
+    const turn = 'preview'
+    if (kind === 'COMPLETED') machine.ingest({ kind: 'completed', session, turn, sentAt })
+    else if (kind === 'INTERRUPTED') machine.ingest({ kind: 'interrupted', session, turn, sentAt })
+    else if (kind === 'ERROR') machine.ingest({ kind: 'error', session, turn, sentAt })
+    else if (activity === 'WORKING') machine.ingest({ kind: 'tool-start', session, turn, tool: 'demo', sentAt })
+    else if (activity !== 'IDLE') machine.ingest({
+      kind: activity === 'WAITING_APPROVAL' ? 'approval' : activity === 'TALKING' ? 'talking' : 'start',
+      session, turn, sentAt,
+    })
+    if (activity !== 'IDLE') demoTimer = setTimeout(() => {
+      machine.ingest({ kind: 'session-end', session, sentAt: Date.now() })
+      publish()
+    }, 5000)
+    publish()
+  }
+
+  const tray = new Tray(icon)
+  tray.setToolTip('Codex Closure Pet')
+  function show() { if (!win.isDestroyed()) win.showInactive() }
+  function configureLogin() {
+    if (!app.isPackaged) return
+    try { app.setLoginItemSettings({ name: 'Codex Closure Pet', openAtLogin: settings.autoStart }) }
+    catch { log('更新 Windows 开机启动设置失败') }
+  }
+  configureLogin()
+  function refreshMenu() {
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示桌宠', click: show },
+      { label: '隐藏桌宠', click: () => win.hide() },
+      { label: '桌宠设置', click: () => { win.show(); send('pet:open-settings') } },
+      { type: 'separator' },
+      { label: '始终置顶', type: 'checkbox', checked: settings.alwaysOnTop, click: (item) => {
+        settings.alwaysOnTop = item.checked
+        win.setAlwaysOnTop(item.checked)
+        save()
+      } },
+      { label: '开机启动', type: 'checkbox', enabled: app.isPackaged, checked: settings.autoStart, click: (item) => {
+        settings.autoStart = item.checked
+        configureLogin()
+        save()
+      } },
+      ...(!app.isPackaged ? [{ label: '模拟动画', submenu: [
+        { label: '待机', click: () => preview('IDLE') },
+        { label: '思考', click: () => preview('THINKING') },
+        { label: '工作', click: () => preview('WORKING') },
+        { label: '说话', click: () => preview('TALKING') },
+        { label: '等待审批', click: () => preview('WAITING_APPROVAL') },
+        { label: '完成', click: () => preview('IDLE', 'COMPLETED') },
+        { label: '中断', click: () => preview('IDLE', 'INTERRUPTED') },
+        { label: '错误', click: () => preview('IDLE', 'ERROR') },
+      ] }] : []),
+      { type: 'separator' },
+      { label: '退出桌宠', click: () => app.quit() },
+    ]))
+  }
+  refreshMenu()
+  tray.on('double-click', show)
+  app.on('second-instance', show)
+  app.on('window-all-closed', () => app.quit())
+  app.once('will-quit', () => {
+    closing = true
+    clearInterval(stateTimer)
+    clearTimeout(demoTimer)
+    clearTimeout(retry)
+    closeBridge?.()
+    if (saveTimer) flush()
+    tray.destroy()
+  })
+}

@@ -1,0 +1,28 @@
+appId: io.codexclosurepet.desktop
+productName: Codex Closure Pet
+artifactName: Codex-Closure-Pet-${version}-${arch}-Setup.${ext}
+directories:
+  buildResources: packaging
+  output: dist
+files:
+  - build/**
+  - src/renderer/index.html
+  - assets/pet.js
+  - assets.sha256
+  - LICENSE
+  - NOTICE.md
+extraResources:
+  - from: packaging/app-icon.ico
+    to: app-icon.ico
+asar: true
+npmRebuild: false
+win:
+  target: nsis
+  icon: packaging/app-icon.ico
+  signExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  include: packaging/installer.nsh

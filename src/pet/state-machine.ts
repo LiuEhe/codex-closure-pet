@@ -1,0 +1,165 @@
+import type { Event } from '../bridge/events.js'
+import type { Activity, Feedback, PetView } from './types.js'
+
+interface Turn {
+  session: string
+  resumedAt?: number
+  touchedAt: number
+  expiresAt: number
+  tools: Map<string, boolean>
+  approvalUntil: number
+  workingUntil: number
+  talking: boolean
+  stoppedAt?: number
+  terminal?: Exclude<Feedback, 'STOPPED'>
+}
+
+const MAX_TURNS = 128
+const MAX_TOOLS = 128
+const TURN_TTL = 15 * 60_000
+const APPROVAL_TTL = 2 * 60_000
+const STOP_GRACE = 800
+const TOMBSTONE_TTL = 60_000
+const FEEDBACK_TTL = 8000
+const FEEDBACK_GAP = 1600
+
+export class PetStateMachine {
+  private readonly turns = new Map<string, Turn>()
+  private readonly endedSessions = new Map<string, number>()
+  private feedback?: NonNullable<PetView['feedback']> & { key: string; showAt: number }
+  private sequence = 0
+
+  ingest(event: Event, now = Date.now()) {
+    this.prune(now)
+    if (event.kind === 'session-end') {
+      if (this.endedSessions.size >= MAX_TURNS) this.endedSessions.delete(this.endedSessions.keys().next().value!)
+      this.endedSessions.set(event.session, event.sentAt)
+      for (const turn of this.turns.values()) {
+        if (turn.session !== event.session || turn.touchedAt > event.sentAt || turn.terminal || turn.stoppedAt) continue
+        turn.stoppedAt = now
+        turn.expiresAt = now + TOMBSTONE_TTL
+      }
+      return
+    }
+
+    const key = JSON.stringify([event.session, event.turn])
+    const previous = this.turns.get(key)
+    const final = this.finalKind(event.kind)
+    if (previous?.terminal) return
+    if (!final && event.sentAt <= (this.endedSessions.get(event.session) ?? -1)) return
+
+    let turn = previous
+    if (turn?.stoppedAt !== undefined && !final) {
+      // A Stop hook may be followed by continuation with the same turn id.
+      if ((event.kind !== 'start' && event.kind !== 'model-start') || event.sentAt <= turn.touchedAt) return
+      turn = undefined
+      if (this.feedback?.key === key) this.feedback = undefined
+    }
+    if (!turn) {
+      turn = {
+        session: event.session, resumedAt: previous ? event.sentAt : undefined, touchedAt: event.sentAt,
+        expiresAt: now + TURN_TTL, tools: new Map(), approvalUntil: 0, workingUntil: 0, talking: false,
+      }
+      if (!previous && this.turns.size >= MAX_TURNS) {
+        const evict = [...this.turns].find(([, entry]) => entry.terminal || entry.stoppedAt)?.[0] ??
+          this.turns.keys().next().value!
+        this.turns.delete(evict)
+      }
+      this.turns.set(key, turn)
+    }
+
+    if (final) {
+      turn.terminal = final
+      turn.expiresAt = now + TOMBSTONE_TTL
+      this.enqueue(final, key, now)
+      return
+    }
+    if (turn.resumedAt !== undefined && event.sentAt < turn.resumedAt) return
+    if (event.kind === 'stop') {
+      if (event.sentAt < turn.touchedAt) return
+      turn.touchedAt = event.sentAt
+      turn.stoppedAt = now
+      turn.expiresAt = now + TOMBSTONE_TTL
+      this.enqueue('STOPPED', key, now, STOP_GRACE)
+      return
+    }
+
+    switch (event.kind) {
+      case 'tool-start':
+      case 'tool-end': {
+        const active = event.kind === 'tool-start'
+        const seen = turn.tools.get(event.tool)
+        if (seen === false || seen === active) return
+        if (turn.tools.size >= MAX_TOOLS && !turn.tools.has(event.tool)) {
+          const oldest = [...turn.tools].find(([, running]) => !running)?.[0] ?? turn.tools.keys().next().value!
+          turn.tools.delete(oldest)
+        }
+        turn.tools.set(event.tool, active)
+        turn.talking = false
+        turn.workingUntil = now + 450
+        break
+      }
+      case 'approval':
+        if (event.sentAt < turn.touchedAt || turn.approvalUntil > now) return
+        turn.approvalUntil = now + APPROVAL_TTL
+        break
+      case 'talking':
+        if (turn.talking) return
+        turn.talking = true
+        break
+      case 'start':
+        if (previous === turn) return
+        break
+      case 'model-start':
+        if (event.sentAt < turn.touchedAt) return
+        turn.approvalUntil = 0
+        turn.talking = false
+        break
+    }
+    turn.touchedAt = Math.max(turn.touchedAt, event.sentAt)
+    turn.expiresAt = now + TURN_TTL
+  }
+
+  view(now = Date.now()): PetView {
+    this.prune(now)
+    let activity: Activity = 'IDLE'
+    const priority: Record<Activity, number> = { IDLE: 0, THINKING: 1, TALKING: 2, WORKING: 3, WAITING_APPROVAL: 4 }
+    for (const turn of this.turns.values()) {
+      if (turn.stoppedAt !== undefined || turn.terminal) continue
+      const next: Activity = turn.approvalUntil > now ? 'WAITING_APPROVAL'
+        : turn.workingUntil > now || [...turn.tools.values()].some(Boolean) ? 'WORKING'
+        : turn.talking ? 'TALKING' : 'THINKING'
+      if (priority[next] > priority[activity]) activity = next
+    }
+    const pending = this.feedback
+    if (activity !== 'IDLE' || !pending || pending.showAt > now) return { activity }
+    this.lastFeedbackAt = pending.sequence === this.shownSequence ? this.lastFeedbackAt : now
+    this.shownSequence = pending.sequence
+    return { activity, feedback: { kind: pending.kind, sequence: pending.sequence, expiresAt: pending.expiresAt } }
+  }
+
+  private lastFeedbackAt = -Infinity
+  private shownSequence = 0
+
+  private enqueue(kind: Feedback, key: string, now: number, delay = 0) {
+    // A neutral Stop cannot displace a terminal outcome that is still waiting to be shown.
+    if (kind === 'STOPPED' && this.feedback && this.feedback.kind !== 'STOPPED' &&
+        this.feedback.sequence !== this.shownSequence) return
+    this.feedback = { kind, key, sequence: ++this.sequence, expiresAt: now + FEEDBACK_TTL,
+      showAt: Math.max(now + delay, this.lastFeedbackAt + FEEDBACK_GAP) }
+  }
+
+  private finalKind(kind: Event['kind']) {
+    if (kind === 'completed') return 'COMPLETED'
+    if (kind === 'interrupted') return 'INTERRUPTED'
+    if (kind === 'error') return 'ERROR'
+  }
+
+  private prune(now: number) {
+    for (const [key, turn] of this.turns) if (turn.expiresAt <= now) this.turns.delete(key)
+    for (const [session, ended] of this.endedSessions) {
+      if (ended + TOMBSTONE_TTL <= now) this.endedSessions.delete(session)
+    }
+    if (this.feedback && this.feedback.expiresAt <= now) this.feedback = undefined
+  }
+}

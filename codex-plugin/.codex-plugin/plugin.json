@@ -1,0 +1,7 @@
+{
+  "name": "codex-closure-pet",
+  "version": "1.0.0",
+  "description": "Forward Codex lifecycle signals to the local Windows Closure Pet.",
+  "requires_local_executor": true,
+  "hooks": "./hooks/hooks.json"
+}

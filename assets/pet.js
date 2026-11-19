@@ -1,22 +1,11 @@
-// dsh-closure-pet — 前端桌宠（P3.5：渲染 + 拖拽/吸附 + 设置面板 + 交互动画分段）
-//
-// 行为约定（沿用鲸鱼挂件）：
-//   · 位移² < 9（<3px）= 点击，否则 = 拖拽
-//   · 拖拽 1:1 跟手，松手 settle() 滑向吸附位（横/纵轴各按 1/4 区独立判定）
-//   · 按下桌宠到松手之间「冻结」页面交互：不选区、不拖图、不悬停高亮、不点穿
-//   · 一律 left/top 像素定位；位置存 localStorage['dshcl-pos']
-//
-// 设置项（存 localStorage['dshcl-settings']，右键桌宠打开面板）：
-//   · mirror: 'auto' | 'always' | 'never'  —— 镜像（自动=贴左缘时朝内翻转）
-//   · size:   0.6 – 2.0                    —— 桌宠大小
-//
-// 交互动画：Interact 共 5.93s，按动作节奏在中点切成前后两段，
-//   点击时随机播其中一段，播完用 0.35s 交叉淡化（blendspace 等价物）回 Idle。
+// 原版 Spine 3.8 渲染、像素气泡与交互。Electron 负责窗口和事件。
 (function () {
-  if (window.__dshClosurePet) return
-  window.__dshClosurePet = { phase: 'boot' }
-
-  var PREFIX = '/dsh-closure'
+  var api = window.closurePet
+  var phase = 'boot'
+  var displayLeft = false
+  var pointer = null
+  var lastHit = false
+  var latestView = { activity: 'IDLE' }
   var MODEL = 'ac_s_closur_spine'
   var CANVAS_W = 300
   // 取景框：不是骨架自带的 authoring viewport（425.32×333.22），
@@ -24,80 +13,24 @@
   // Happy 抬手时高度到 373.4，比作者视口高出 40，用视口取景会被裁掉。
   var FRAME = { x: -229.1, y: -10.6, w: 443.6, h: 373.4 }
   var FRAMING = 1.04
-  var MARGIN = 12
-  var POS_KEY = 'dshcl-pos'
-  var SETTINGS_KEY = 'dshcl-settings'
   var DRAG_THRESHOLD_SQ = 9
   var SIZE_MIN = 0.6
   var SIZE_MAX = 2.0
-  var BLEND_BACK = 0.35
   // Interact 前后段的分界（秒）：2.10s = 30fps 第 63 帧，动作回正的中心点。
   // 一次取点后固定下来，不再放进设置面板（要调就改这里，或用 tools/scrub-server.mjs 重新取点）。
   var INTERACT_SPLIT = 2.10
   // 从 Interact 回到 Idle 的混合时长（秒）：短到看不出叠影，又能消掉硬切的顿感
   var INTERACT_MIX = 0.18
-  // 开屏演出：首屏 10s 后强制插播一遍「峰谷 → 余额」（localStorage 可覆盖等待与空档）
-  function numOverride(key, fallback) {
-    var raw
-    try { raw = localStorage.getItem(key) } catch (e) { return fallback }
-    if (raw === null || raw === '') return fallback
-    var v = Number(raw)
-    return isFinite(v) && v >= 0 ? v : fallback
-  }
-  var STARTUP_DELAY = numOverride('dshcl-startup-delay', 5000)
-  var STARTUP_GAP = numOverride('dshcl-startup-gap', 2000)
-
   var log = function () { try { console.info.apply(console, ['[closure-pet]'].concat([].slice.call(arguments))) } catch (e) {} }
   var warn = function () { try { console.warn.apply(console, ['[closure-pet]'].concat([].slice.call(arguments))) } catch (e) {} }
 
   // ————————————————————— 设置 —————————————————————
   var settings = { mirror: 'auto', size: 1, bubble: true, opacity: 1, sound: true, volume: 0.7 }
-  function loadSettings() {
-    try {
-      var raw = localStorage.getItem(SETTINGS_KEY)
-      if (!raw) return
-      var v = JSON.parse(raw)
-      if (!v || typeof v !== 'object') return
-      if (v.mirror === 'auto' || v.mirror === 'always' || v.mirror === 'never') settings.mirror = v.mirror
-      var s = Number(v.size)
-      if (isFinite(s)) settings.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, s))
-      if (typeof v.bubble === 'boolean') settings.bubble = v.bubble
-      var o = Number(v.opacity)
-      if (isFinite(o)) settings.opacity = Math.min(1, Math.max(0.3, o))
-      if (typeof v.sound === 'boolean') settings.sound = v.sound
-      var vol = Number(v.volume)
-      if (isFinite(vol)) settings.volume = Math.min(1, Math.max(0, vol))
-    } catch (err) {}
-  }
-
-  var saveTimer = 0
-  function saveSettings(immediate) {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-        mirror: settings.mirror, size: settings.size,
-        bubble: settings.bubble, opacity: settings.opacity,
-        sound: settings.sound, volume: settings.volume,
-      }))
-    } catch (err) {}
-    // 同时写回宿主（$DSH_HOME/.dshcl.json），换浏览器/清缓存也能恢复
-    clearTimeout(saveTimer)
-    var push = function () {
-      try {
-        fetch(PREFIX + '/config', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ settings: settings }),
-        }).catch(function () {})
-      } catch (err) {}
-    }
-    if (immediate) push()
-    else saveTimer = setTimeout(push, 400)
-  }
-  loadSettings()
+  function saveSettings() { api.appearance(settings) }
 
   // ————————————————————— DOM —————————————————————
   var host = document.createElement('div')
-  host.id = 'dsh-closure-pet'
+  host.id = 'closure-pet'
   host.style.cssText = [
     'position:fixed', 'left:0', 'top:0',
     'z-index:2147482000', 'pointer-events:none',
@@ -114,15 +47,15 @@
   host.appendChild(note)
 
   function mount() {
-    if (!document.body || document.getElementById('dsh-closure-pet')) return
+    if (!document.body || document.getElementById('closure-pet')) return
     document.body.appendChild(host)
   }
   if (document.body) mount()
   else document.addEventListener('DOMContentLoaded', mount, { once: true })
 
   function fail(text) {
-    window.__dshClosurePet.phase = 'failed'
-    window.__dshClosurePet.error = text
+    phase = 'failed'
+    api.fault('assets')
     note.textContent = text
     note.style.display = 'block'
     host.style.opacity = '1'
@@ -130,23 +63,26 @@
   }
 
   var pet = {
-    skeleton: null, state: null, stateData: null, renderer: null, gl: null, camera: null,
-    raf: 0, lastTime: 0, current: null, segment: null, frames: 0, afterOverlay: null,
+    skeleton: null, state: null, renderer: null, gl: null, camera: null,
+    raf: 0, lastTime: 0, current: null, segment: null, frames: 0,
     interactDuration: 0,
     flipped: false,
-    pos: null, anchor: null,
+    pos: null,
   }
 
   // ————————————————————— 尺寸 / 相机 —————————————————————
   function layout() {
     if (!pet.skeleton) return
     var dpr = Math.min(window.devicePixelRatio || 1, 2)
-    var cssW = Math.round(CANVAS_W * settings.size)
+    var cssW = drag ? host.offsetWidth : Math.max(1, Math.min(Math.round(CANVAS_W * settings.size), window.innerWidth - 12,
+      Math.floor((window.innerHeight - 80) * FRAME.w / FRAME.h)))
     var cssH = Math.round(cssW * (FRAME.h / FRAME.w))
     host.style.width = cssW + 'px'
     host.style.height = cssH + 'px'
-    canvas.width = Math.round(cssW * dpr)
-    canvas.height = Math.round(cssH * dpr)
+    var pixelWidth = Math.round(cssW * dpr)
+    var pixelHeight = Math.round(cssH * dpr)
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight
 
     var cw = canvas.width
     var ch = canvas.height
@@ -158,7 +94,7 @@
       pet.canvasScale = cscale
       pet.canvasTx = cw / 2 - fcx * cscale
       pet.canvasTy = ch / 2 + fcy * cscale
-      applyPosition()
+      if (!drag) applyPosition()
       return
     }
     // ⚠️ Spine 3.8 的 OrthoCamera.zoom 是**乘**在正交边界上的：
@@ -173,7 +109,7 @@
     cam.position.y = FRAME.y + FRAME.h / 2
     pet.gl.viewport(0, 0, cw, ch)
     pet.gl.clearColor(0, 0, 0, 0)
-    applyPosition()
+    if (!drag) applyPosition()
   }
 
   // ————————————————————— 位置 / 吸附 / 翻转 —————————————————————
@@ -181,17 +117,15 @@
     return { w: host.offsetWidth || 0, h: host.offsetHeight || 0 }
   }
 
-  function clampPos(x, y) {
-    var s = size()
-    var maxX = Math.max(0, window.innerWidth - s.w)
-    var maxY = Math.max(0, window.innerHeight - s.h)
-    return { x: Math.min(Math.max(0, x), maxX), y: Math.min(Math.max(0, y), maxY) }
-  }
-
   function applyPosition() {
-    if (!pet.pos) return
-    host.style.left = Math.round(pet.pos.x) + 'px'
-    host.style.top = Math.round(pet.pos.y) + 'px'
+    pet.pos = {
+      x: Math.round((window.innerWidth - host.offsetWidth) / 2),
+      y: Math.max(0, window.innerHeight - host.offsetHeight - 6)
+    }
+    host.style.left = pet.pos.x + 'px'
+    host.style.top = pet.pos.y + 'px'
+    if (bubbleShown) refreshBubble()
+    if (panelIsOpen()) placePanel()
   }
 
   function setFlipped(next) {
@@ -213,91 +147,12 @@
       } catch (err) {}
       bubbleEl.style.opacity = '0'
     }
-    if (bubbleTickTimer) { clearInterval(bubbleTickTimer); bubbleTickTimer = 0 }
   }
 
   // 镜像设置：auto = 贴左缘朝内翻转；always / never = 固定
   function resolveFlip() {
-    if (settings.mirror === 'always') { setFlipped(true); return }
-    if (settings.mirror === 'never') { setFlipped(false); return }
-    setFlipped(pet.anchor && pet.anchor.h === 'left')
-  }
-
-  function defaultPos() {
-    var s = size()
-    return clampPos(window.innerWidth - s.w - 16, window.innerHeight - s.h - MARGIN)
-  }
-
-  function loadPos() {
-    try {
-      var raw = localStorage.getItem(POS_KEY)
-      if (!raw) return null
-      var v = JSON.parse(raw)
-      if (!v || typeof v.x !== 'number' || typeof v.y !== 'number') return null
-      return v
-    } catch (err) { return null }
-  }
-
-  function savePos() {
-    try {
-      localStorage.setItem(POS_KEY, JSON.stringify({
-        x: Math.round(pet.pos.x), y: Math.round(pet.pos.y),
-        h: pet.anchor.h, v: pet.anchor.v, flipped: pet.flipped,
-      }))
-    } catch (err) {}
-  }
-
-  function placeFromStorage() {
-    var saved = loadPos()
-    var s = size()
-    if (saved) {
-      pet.anchor = { h: saved.h || null, v: saved.v || null }
-      var x = saved.x
-      var y = saved.y
-      if (saved.h === 'right') x = window.innerWidth - s.w - MARGIN
-      if (saved.h === 'left') x = MARGIN
-      if (saved.v === 'bottom') y = window.innerHeight - s.h - MARGIN
-      if (saved.v === 'top') y = MARGIN
-      pet.pos = clampPos(x, y)
-    } else {
-      pet.pos = defaultPos()
-      pet.anchor = { h: 'right', v: 'bottom' }
-    }
-    resolveFlip()
-    applyPosition()
-  }
-
-  function repositionForAnchor() {
-    var s = size()
-    var x = pet.pos ? pet.pos.x : window.innerWidth - s.w - MARGIN
-    var y = pet.pos ? pet.pos.y : window.innerHeight - s.h - MARGIN
-    if (pet.anchor && pet.anchor.h === 'right') x = window.innerWidth - s.w - MARGIN
-    if (pet.anchor && pet.anchor.h === 'left') x = MARGIN
-    if (pet.anchor && pet.anchor.v === 'bottom') y = window.innerHeight - s.h - MARGIN
-    if (pet.anchor && pet.anchor.v === 'top') y = MARGIN
-    pet.pos = clampPos(x, y)
-    applyPosition()
-  }
-
-  function settle() {
-    var s = size()
-    var cx = pet.pos.x + s.w / 2
-    var cy = pet.pos.y + s.h / 2
-    var h = null
-    var v = null
-    if (cx < window.innerWidth / 4) h = 'left'
-    else if (cx > window.innerWidth * 3 / 4) h = 'right'
-    if (cy < window.innerHeight / 4) v = 'top'
-    else if (cy > window.innerHeight * 3 / 4) v = 'bottom'
-
-    var targetX = h === 'left' ? MARGIN : h === 'right' ? window.innerWidth - s.w - MARGIN : pet.pos.x
-    var targetY = v === 'top' ? MARGIN : v === 'bottom' ? window.innerHeight - s.h - MARGIN : pet.pos.y
-    host.style.transition = 'left .22s cubic-bezier(.34,1.56,.64,1), top .22s cubic-bezier(.34,1.56,.64,1), opacity .35s ease'
-    pet.pos = clampPos(targetX, targetY)
-    pet.anchor = { h: h, v: v }
-    resolveFlip()
-    applyPosition()
-    savePos()
+    if (drag) return
+    setFlipped(settings.mirror === 'always' || (settings.mirror === 'auto' && displayLeft))
   }
 
   // ————————————————————— 命中测试（alpha 采样）—————————————————————
@@ -305,6 +160,7 @@
   // 方舟模型一个都没有 ⇒ 永远判定未命中。
   function hitTest(clientX, clientY) {
     if (!pet.skeleton) return false
+    if (!contains(canvas.getBoundingClientRect(), { x: clientX, y: clientY })) return false
     if (pet.mode === 'canvas') {
       // 2D 降级：直接读像素 alpha
       var rect2 = canvas.getBoundingClientRect()
@@ -342,7 +198,6 @@
   // overlay（一次性覆盖） > work（思考/输出） > base（Idle / Sad_Idle）
   var layers = { base: 'Idle', work: null, overlay: null }
   var talkLock = false      // Talk 播放中：状态切换被挂起，强制播完
-  var pendingOverlay = null // Talk 期间被挂起的覆盖动画（只留最新一个）
 
   function desiredName() {
     return layers.overlay || layers.work || layers.base
@@ -351,8 +206,7 @@
   function playLoop(name, force) {
     if (!pet.state) return
     if (pet.current === name && !force) return
-    if (name !== 'Talk') { talkLock = false; pendingOverlay = null }
-    pet.afterOverlay = null
+    if (name !== 'Talk') talkLock = false
     pet.current = name
     pet.segment = null
     pet.pingpong = null
@@ -376,8 +230,6 @@
   // 再顺势播到结尾，然后从 0 重新开始下一轮。
   var THINK_NOD_MIN_MS = 1200
   var THINK_NOD_MAX_MS = 3200
-  // 工具调用成功 → 播 Happy 的概率（失败仍然必播 Sad_Begin）
-  var HAPPY_CHANCE = 0.25
 
   function startAnimation(name) {
     if (name !== 'Special_B') pet.think = null
@@ -427,7 +279,6 @@
 
   function syncAnimation(force) {
     if (!pet.state) return
-    if (startupHold) return // 开屏空档期：保持当前姿势
     var want = desiredName()
     // Talk 期间**强制播完**：状态变化先挂起，等这一遍说完再切
     if (talkLock && want !== 'Talk') return
@@ -442,7 +293,6 @@
     pet.current = 'Talk'
     pet.segment = null
     pet.pingpong = null
-    pet.afterOverlay = null
     talkLock = true
     var entry = pet.state.setAnimation(0, 'Talk', false)
     if (!entry) { talkLock = false; syncAnimation(true); return null }
@@ -451,13 +301,6 @@
         if (trackEntry && trackEntry.animation && trackEntry.animation.name !== 'Talk') return
         talkLock = false
         if (layers.work === 'Talk') { playTalkOnce(); return } // 还在输出 → 再完整播一遍
-        // 播完后再兑现期间被挂起的覆盖动画（如工具成功/失败）
-        if (pendingOverlay) {
-          var next = pendingOverlay
-          pendingOverlay = null
-          playOverlay(next)
-          return
-        }
         syncAnimation(true)
       },
     }
@@ -475,16 +318,12 @@
   function playSegment() {
     if (!pet.state) return null
     audioEnsure() // 用户手势里顺手解锁音频
-    startupHold = false // 用户点击优先，解除开屏空档保持
-    // 开屏演出是强制播放的，这里不取消
     // 用户点击是显式意图：允许打断 Talk
     talkLock = false
-    pendingOverlay = null
     playSound('click')
     var index = Math.random() < 0.5 ? 0 : 1
     var range = segmentRange(index)
     pet.current = 'Interact'
-    pet.afterOverlay = null
     pet.pingpong = null
     layers.overlay = 'Interact'
     var entry = pet.state.setAnimation(0, 'Interact', false)
@@ -497,19 +336,14 @@
   }
 
   // 一次性覆盖动画（Happy / Sad_Begin / Special_A …）
-  function playOverlay(name, after) {
+  function playOverlay(name) {
     if (!pet.state) return null
-    startupHold = false
-    // Talk 播放中：不打断，先把覆盖动画挂起（只留最新）
-    if (talkLock) { pendingOverlay = name; log('overlay queued ->', name); return null }
     layers.overlay = name
     pet.current = name
     pet.pingpong = null
-    pet.afterOverlay = typeof after === 'function' ? after : null
     var entry = pet.state.setAnimation(0, name, false)
     if (!entry) {
       layers.overlay = null
-      pet.afterOverlay = null
       syncAnimation(true)
       return null
     }
@@ -518,9 +352,6 @@
         if (trackEntry && trackEntry.animation && trackEntry.animation.name !== name) return
         if (layers.overlay !== name) return
         layers.overlay = null
-        var next = pet.afterOverlay
-        pet.afterOverlay = null
-        if (next) { next(); return }
         syncAnimation(true)
       },
     }
@@ -543,19 +374,8 @@
     return !layers.overlay && !layers.work && !pet.segment && !pet.pingpong && !drag && !talkLock
   }
 
-  function frame(now) {
-    pet.raf = requestAnimationFrame(frame)
-    if (!pet.lastTime) pet.lastTime = now
-    var dt = Math.min((now - pet.lastTime) / 1000, 1 / 30)
-    pet.lastTime = now
-
-    // 空闲降帧：累积到 1/30 才真正 update+draw 一次（动画速度不变）
-    frameAcc += dt
-    var step = 1 / (isIdleNow() ? FPS_IDLE : FPS_ACTIVE)
-    if (frameAcc < step - 0.002) return
-    dt = frameAcc
-    frameAcc = 0
-
+  function advancePose(dt) {
+    renderFeedback()
     pet.state.update(dt)
     // 思考循环：手动推相位（entry.timeScale 已置 0，update 不会自己走）
     if (pet.think && pet.current === 'Special_B') {
@@ -606,6 +426,23 @@
         cur.trackTime = range.from + ((cur.trackTime - range.to) % span)
       }
     }
+  }
+
+  function frame(now) {
+    pet.raf = requestAnimationFrame(frame)
+    if (!pet.lastTime) pet.lastTime = now
+    var dt = Math.min((now - pet.lastTime) / 1000, 1 / 30)
+    pet.lastTime = now
+
+    // 空闲降帧：累积到 1/30 才真正 update+draw 一次（动画速度不变）
+    frameAcc += dt
+    var step = 1 / (isIdleNow() ? FPS_IDLE : FPS_ACTIVE)
+    if (frameAcc < step - 0.002) return
+    dt = frameAcc
+    frameAcc = 0
+    updateHit()
+
+    if (!drag) advancePose(dt)
 
     if (pet.mode === 'canvas') {
       // 2D 降级渲染
@@ -628,9 +465,9 @@
   }
 
   function start() {
-    pet.raf = requestAnimationFrame(frame)
+    if (!document.hidden && !pet.raf) pet.raf = requestAnimationFrame(frame)
     host.style.opacity = '1'
-    window.__dshClosurePet.phase = 'running'
+    phase = 'running'
   }
 
   function stop() {
@@ -645,13 +482,13 @@
 
   function buildPanel() {
     panel = document.createElement('div')
-    panel.id = 'dsh-closure-pet-settings'
+    panel.id = 'closure-pet-settings'
     panel.style.cssText = [
       'position:fixed', 'z-index:2147482001', 'display:none',
       'pointer-events:auto', 'min-width:196px', 'padding:10px 12px',
       'border-radius:10px', 'font:12px/1.6 ui-sans-serif,system-ui,"Microsoft YaHei",sans-serif',
       'background:rgba(26,28,36,.97)', 'color:#e7eaf3',
-      'border:1px solid rgba(255,255,255,.14)',
+      'border:1px solid rgba(255,255,255,.14)', 'max-height:calc(100vh - 36px);overflow:auto',
       'box-shadow:0 10px 30px rgba(0,0,0,.45)',
     ].join(';')
 
@@ -713,7 +550,6 @@
       settings.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, Number(slider.value) || 1))
       sizeText.textContent = Math.round(settings.size * 100) + '%'
       layout()
-      repositionForAnchor()
       clearTimeout(saveTimer)
       saveTimer = setTimeout(saveSettings, 250)
     })
@@ -833,234 +669,114 @@
       panelApi.syncMirrorButtons()
     }
     panel.style.display = 'block'
-    // 放在桌宠上方；下方放不下就放下方
-    var s = size()
-    var pw = panel.offsetWidth
-    var ph = panel.offsetHeight
-    var left = Math.min(Math.max(8, pet.pos.x + s.w / 2 - pw / 2), window.innerWidth - pw - 8)
-    var top = pet.pos.y - ph - 8
-    if (top < 8) top = Math.min(window.innerHeight - ph - 8, pet.pos.y + s.h + 8)
-    panel.style.left = Math.round(left) + 'px'
-    panel.style.top = Math.round(top) + 'px'
+    placePanel()
+    updateHit()
+  }
+
+  function placePanel() {
+    panel.style.left = Math.max(6, Math.round((window.innerWidth - panel.offsetWidth) / 2)) + 'px'
+    panel.style.top = Math.max(6, pet.pos.y - panel.offsetHeight - 8) + 'px'
   }
 
   function closePanel() {
     if (panel) panel.style.display = 'none'
+    updateHit()
   }
 
-  // ————————————————————— 交互：点击 / 拖拽 / 右键 —————————————————————
-  // 拖动时要把页面其它交互「冻住」：文字被框选、图片/链接被原生拖走、悬停高亮乱闪，
-  // 甚至指针滑到 iframe 上就被里面的文档抢走。五道闸，从源头到兜底：
-  //   1. 命中桌宠的 pointerdown 直接 preventDefault + 阻断传播 —— 选区、焦点、
-  //      原生拖拽都是这次按下的默认动作；页面的 pointerdown 监听也不再收到它；
-  //   2. 按下到松手之间，在捕获阶段拦掉 mousedown / selectstart / dragstart
-  //      （pointerdown 的 preventDefault 并不保证压掉兼容的 mousedown，必须再兜一层）；
-  //   3. <html class="dshcl-dragging"> 期间 user-select:none、光标 grabbing；
-  //   4. 铺一层透明挡板吃掉指针命中：页面收不到 hover，iframe / webview 也抢不走指针；
-  //   5. 松手后吞掉浏览器顺手合成的那一次 click，避免"拖到按钮上松手就点出去了"。
+  // 主进程采样桌面鼠标坐标。窗口穿透时也能在鼠标进入角色像素时恢复命中。
+  function updateHit(local) {
+    var p = local || pointer
+    var overPanel = p && panelIsOpen() && contains(panel.getBoundingClientRect(), p)
+    var hit = !!(drag || (p && (overPanel || hitTest(p.x, p.y))))
+    if (hit === lastHit) return
+    lastHit = hit
+    api.hit(hit)
+  }
+
+  function contains(rect, p) {
+    return p.x >= rect.left && p.x < rect.right && p.y >= rect.top && p.y < rect.bottom
+  }
+
   var drag = null
-  var dragShield = null
-  var dragStyle = null
-  // 一次性开关：只吞「桌宠松手后紧跟的那个 click」，任何新的 pointerdown 都会撤销它
-  var swallowClick = false
-  var SHIELD_ID = 'dsh-closure-pet-drag-shield'
-  var BLOCK_EVENTS = ['mousedown', 'selectstart', 'dragstart']
-  var TOUCH_OPTS = { capture: true, passive: false }
+  window.addEventListener('pointerdown', function (event) {
+    if (phase !== 'running' || event.button !== 0 || (panel && panel.contains(event.target))) return
+    if (!hitTest(event.clientX, event.clientY)) { closePanel(); return }
+    event.preventDefault()
+    if (panelIsOpen()) { closePanel(); return }
+    drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false }
+    document.body.setPointerCapture(event.pointerId)
+    api.drag('start')
+  })
 
-  function blockDragEvent(e) {
-    e.preventDefault()
-    e.stopPropagation()
-  }
-
-  function ensureDragStyle() {
-    if (dragStyle || !document.head) return
-    dragStyle = document.createElement('style')
-    dragStyle.id = 'dsh-closure-pet-drag-style'
-    dragStyle.textContent = [
-      'html.dshcl-dragging,html.dshcl-dragging body{',
-      '-webkit-user-select:none !important;user-select:none !important;',
-      'cursor:grabbing !important}',
-      'html.dshcl-dragging *{cursor:grabbing !important}',
-      // body 上的 -webkit-user-drag 不继承，图片和链接要单独点名
-      'html.dshcl-dragging img,html.dshcl-dragging a{-webkit-user-drag:none !important}',
-      // 触摸屏：手势开始后再改 touch-action 对本次手势无效，这里只对后续手势兜底
-      'html.dshcl-dragging{touch-action:none !important;overscroll-behavior:contain}',
-    ].join('')
-    document.head.appendChild(dragStyle)
-  }
-
-  function beginDragLock(e) {
-    ensureDragStyle()
-    document.documentElement.classList.add('dshcl-dragging')
-    if (!dragShield) {
-      dragShield = document.createElement('div')
-      dragShield.id = SHIELD_ID
-      dragShield.setAttribute('aria-hidden', 'true')
-      dragShield.style.cssText = [
-        'position:fixed', 'left:0', 'top:0', 'width:100%', 'height:100%',
-        'z-index:2147483000', 'pointer-events:auto', 'cursor:grabbing',
-        'background:transparent', 'touch-action:none',
-      ].join(';')
-      ;(document.body || document.documentElement).appendChild(dragShield)
-    }
-    for (var i = 0; i < BLOCK_EVENTS.length; i++) {
-      window.addEventListener(BLOCK_EVENTS[i], blockDragEvent, true)
-    }
-    window.addEventListener('touchmove', blockDragEvent, TOUCH_OPTS)
-    // 这一下按下是桌宠的：连页面自己的 pointerdown 监听也不该收到（否则它们可能
-    // setPointerCapture 把指针抢走，挡板就白铺了）。先 preventDefault 才能取消
-    // 光标/选区/原生拖拽的默认动作；stopImmediatePropagation 连 window 上后注册的
-    // 监听一起挡掉（比我们更早注册的监听拦不住，那是拿不到的先后顺序）。
-    if (e) {
-      try { e.preventDefault() } catch (err) {}
-      try { e.stopImmediatePropagation() } catch (err) {}
-    }
-  }
-
-  function endDragLock() {
-    document.documentElement.classList.remove('dshcl-dragging')
-    for (var i = 0; i < BLOCK_EVENTS.length; i++) {
-      window.removeEventListener(BLOCK_EVENTS[i], blockDragEvent, true)
-    }
-    window.removeEventListener('touchmove', blockDragEvent, TOUCH_OPTS)
-    if (dragShield && dragShield.parentNode) dragShield.parentNode.removeChild(dragShield)
-    dragShield = null
-  }
-
-  function insidePanel(target) {
-    return !!(panel && target && panel.contains(target))
-  }
-
-  // 放在 window 捕获阶段：比页面自己的 document/元素级监听都早，
-  // 命中桌宠时才能把这次按下完整"截胡"（阻断传播后页面收不到它）。
-  window.addEventListener('pointerdown', function (e) {
-    if (window.__dshClosurePet.phase !== 'running') return
-    // 只要出现新的按下，就说明用户有了新意图：撤销上次松手留下的 click 吞口
-    swallowClick = false
-    if (insidePanel(e.target)) return
-    if (e.button !== 0) return
-    if (!hitTest(e.clientX, e.clientY)) {
-      if (panelIsOpen()) closePanel()
+  window.addEventListener('pointermove', function (event) {
+    if (!drag || event.pointerId !== drag.id) {
+      updateHit({ x: event.clientX, y: event.clientY })
       return
     }
-    // 命中桌宠：这一次按下归桌宠，先冻住页面，页面不能拿它去选区 / 拖图 / 点按钮
-    beginDragLock(e)
-    var closedPanel = panelIsOpen()
-    if (closedPanel) closePanel()
-    drag = {
-      pointerId: e.pointerId,
-      startX: e.clientX, startY: e.clientY,
-      originX: pet.pos.x, originY: pet.pos.y,
-      moved: false,
-      // 面板刚被这一下关掉：只冻结页面，不进入拖拽（免得"关面板"顺手把桌宠拖走）
-      passive: closedPanel,
-    }
-    if (!closedPanel) host.style.transition = 'none'
-  }, true)
+    var dx = event.screenX - drag.x
+    var dy = event.screenY - drag.y
+    if (dx * dx + dy * dy >= DRAG_THRESHOLD_SQ) drag.moved = true
+    if (drag.moved) api.drag('move')
+  })
 
-  window.addEventListener('pointermove', function (e) {
-    if (!drag || e.pointerId !== drag.pointerId) return
-    // 拖拽全程吃掉指针的默认动作（选区、文本光标、原生拖拽都从这儿开始）
-    if (e.cancelable) { try { e.preventDefault() } catch (err) {} }
-    if (drag.passive) return
-    var dx = e.clientX - drag.startX
-    var dy = e.clientY - drag.startY
-    if (!drag.moved && dx * dx + dy * dy >= DRAG_THRESHOLD_SQ) {
-      drag.moved = true
-    }
-    if (!drag.moved) return
-    pet.pos = clampPos(drag.originX + dx, drag.originY + dy)
-    applyPosition()
-  }, true)
-
-  function endDrag(e) {
-    if (!drag || (e && e.pointerId !== drag.pointerId)) return
-    var wasDrag = drag.moved
-    var passive = drag.passive
-    drag = null
-    endDragLock()
-    // 松手后浏览器还会补一次 click；标记一下，让紧跟其后的那一下被吞掉。
-    // pointercancel 不会合成 click，别把标记留到下一次真实点击。
-    swallowClick = !(e && e.type === 'pointercancel')
-    if (passive) return
-    host.style.transition = 'opacity .35s ease'
-    if (wasDrag) { settle(); refreshBubble() }
-    else if (!pet.segment) {
-      playSegment()
-      showBubble() // 点击顺带把气泡叫出来
-      showValleySticker() // 谷价时再弹一下 −50% 贴画
-    }
-  }
-
-  // 拖拽中窗口失焦 / 切到后台：pointerup 可能永远不来，必须手动收尾，否则挡板会留在页面上
   function cancelDrag() {
     if (!drag) return
-    var wasDrag = drag.moved
     drag = null
-    endDragLock()
-    host.style.transition = 'opacity .35s ease'
-    if (wasDrag) { settle(); refreshBubble() }
+    api.drag('cancel')
+    lastHit = false
+    resumeAfterDrag()
+    updateHit()
   }
 
-  window.addEventListener('pointerup', endDrag, true)
-  window.addEventListener('pointercancel', endDrag, true)
-  window.addEventListener('blur', cancelDrag)
+  function resumeAfterDrag() {
+    layout()
+    resolveFlip()
+    applyView(latestView)
+  }
 
-  // 吞掉"按下桌宠 → 松手"之后浏览器合成的那一次 click：
-  // 否则桌宠正好压着按钮/链接时，拖完一松手就把下面的东西点出去了。
-  // 只吞一次：任何新的 pointerdown 都会撤销标记，不会连累用户的下一次真实点击。
-  // 放在 window 捕获阶段，页面自己的 click 监听（含 document 捕获级）都收不到这一下。
-  window.addEventListener('click', function (e) {
-    if (!swallowClick) return
-    swallowClick = false
-    if (insidePanel(e.target)) return
-    e.preventDefault()
-    e.stopImmediatePropagation()
-  }, true)
-
-  document.addEventListener('contextmenu', function (e) {
-    if (window.__dshClosurePet.phase !== 'running') return
-    if (insidePanel(e.target)) return
-    if (!hitTest(e.clientX, e.clientY)) return
-    e.preventDefault()
-    openPanel()
-  }, true)
-
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && panelIsOpen()) closePanel()
-  }, true)
-
-  // ————————————————————— 视口变化 —————————————————————
-  var resizeTimer = 0
-  window.addEventListener('resize', function () {
-    if (window.__dshClosurePet.phase !== 'running') return
-    clearTimeout(resizeTimer)
-    resizeTimer = setTimeout(function () { layout(); repositionForAnchor() }, 200)
+  window.addEventListener('pointerup', function (event) {
+    if (!drag || event.pointerId !== drag.id) return
+    var moved = drag.moved
+    drag = null
+    api.drag('end')
+    // main 清除 hit 状态后重新同步，避免停在刚松开的角色上时被穿透。
+    lastHit = false
+    updateHit({ x: event.clientX, y: event.clientY })
+    if (!moved && !pet.segment) {
+      playSegment()
+      showBubble()
+    }
+    resumeAfterDrag()
   })
-
+  window.addEventListener('pointercancel', cancelDrag)
+  window.addEventListener('lostpointercapture', cancelDrag)
+  window.addEventListener('blur', cancelDrag)
+  document.addEventListener('contextmenu', function (event) {
+    event.preventDefault()
+    if (phase === 'running' && hitTest(event.clientX, event.clientY)) openPanel()
+  })
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && panelIsOpen()) closePanel()
+  })
+  window.addEventListener('resize', function () { layout() })
+  function watchDpi() {
+    var query = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)')
+    query.addEventListener('change', function () { layout(); watchDpi() }, { once: true })
+  }
+  watchDpi()
   document.addEventListener('visibilitychange', function () {
-    if (window.__dshClosurePet.phase !== 'running') return
+    if (phase !== 'running') return
     if (document.hidden) {
-      cancelDrag() // 切后台时可能收不到 pointerup，先把挡板和拦截器撤掉
+      cancelDrag()
+      lastHit = false
       stop()
-      setPollInterval(5000) // 后台没必要 1s 拉一次状态
-    } else {
-      pet.lastTime = 0
+    } else if (!pet.raf) {
       frameAcc = 0
       pet.raf = requestAnimationFrame(frame)
-      setPollInterval(1000)
-      pollState()
     }
   })
 
-  function resetPosition() {
-    pet.pos = defaultPos()
-    pet.anchor = { h: 'right', v: 'bottom' }
-    host.style.transition = 'left .22s ease, top .22s ease, opacity .35s ease'
-    resolveFlip()
-    applyPosition()
-    savePos()
-  }
+  function resetPosition() { api.reset() }
 
   // ————————————————————— 音效 —————————————————————
   // 音频取自游戏内 autochess 皮肤的 UI 音效（无人声），转成 56k Opus。
@@ -1090,7 +806,7 @@
     if (!ctx) return
     SOUND_FILES.forEach(function (name) {
       soundBuffers[name] = null // 占位：加载中
-      fetch(PREFIX + '/assets/audio/' + name + '.ogg', { cache: 'force-cache' })
+      fetch('/assets/audio/' + name + '.ogg', { cache: 'force-cache' })
         .then(function (r) { return r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))) })
         .then(function (buf) { return ctx.decodeAudioData(buf) })
         .then(function (decoded) { soundBuffers[name] = decoded })
@@ -1132,22 +848,19 @@
   var TAIL_H = 10
   var bubbleEl = null
   var bubbleTextEl = null
-  var bubbleTailEl = null
   var bubbleSvg = null
   var bubbleW = 0
   var bubbleH = 0
   var bubbleHideTimer = 0
-  var bubbleTickTimer = 0
   var bubbleEventText = ''
   var bubbleEventUntil = 0
   var bubbleMode = 'info'   // 'event'（事件反馈，过期即收）| 'info'（点击查看，常驻 5.2s）
 
   function ensureFont() {
-    if (document.getElementById('dsh-closure-pet-font')) return
+    if (document.getElementById('closure-pet-font')) return
     var st = document.createElement('style')
-    st.id = 'dsh-closure-pet-font'
-    st.textContent = '@font-face{font-family:ArkPixel12;src:url("' + PREFIX
-      + '/assets/fonts/ark-pixel-12px-zh_hans.woff2") format("woff2");font-display:block}'
+    st.id = 'closure-pet-font'
+    st.textContent = '@font-face{font-family:ArkPixel12;src:url("/assets/fonts/ark-pixel-12px-zh_hans.woff2") format("woff2");font-display:block}'
     document.head.appendChild(st)
     // 字体是异步加载的：加载完重排一次，避免用回退字体量错宽度
     try {
@@ -1160,7 +873,7 @@
   function ensureBubble() {
     if (bubbleEl) return
     bubbleEl = document.createElement('div')
-    bubbleEl.id = 'dsh-closure-pet-bubble'
+    bubbleEl.id = 'closure-pet-bubble'
     bubbleEl.style.cssText = [
       'position:fixed', 'left:0', 'top:0', 'z-index:2147481999',
       'pointer-events:none', 'opacity:0',
@@ -1291,46 +1004,13 @@
     bubbleTextEl.textContent = lines.join('\n')
   }
 
-  function fmtMoney(value, currency) {
-    if (value === null || value === undefined) return '--'
-    var n = Number(value)
-    if (!isFinite(n)) return '--'
-    return (currency === 'USD' ? '$' : '¥') + n.toFixed(2)
-  }
-
-  /** HH:MM:SS（倒计时显示用） */
-  function hhmmss(ms) {
-    var totalMinutes = Math.max(0, Math.round(ms / 60000))
-    var pad = function (n) { return String(n).padStart(2, '0') }
-    var h = Math.floor(totalMinutes / 60)
-    var m = totalMinutes % 60
-    return pad(h) + '时' + pad(m) + '分'
+  var activityLabels = {
+    IDLE: '等候博士的指示~', THINKING: '正在思考', WORKING: '正在使用工具',
+    TALKING: '正在回答', WAITING_APPROVAL: '等博士确认'
   }
   function bubbleLines() {
-    // 事件反馈期间**只显示反馈内容**，不掺余额/花费/峰谷
-    if (bubbleEventText && Date.now() < bubbleEventUntil) return [bubbleEventText]
-    var lines = []
-    var s = lastState
-    var b = s && s.balance
-    if (b && b.ok) {
-      lines.push('余额 ' + fmtMoney(b.total, b.currency) + (b.low ? ' 要花光了哦！' : '') + (b.stale ? ' 未刷新' : ''))
-    } else if (b && b.signedOut) {
-      lines.push('博士还没有登录CLSR哦')
-    } else {
-      lines.push('嗯……余额数据还没同步')
-    }
-    if (s) {
-      var sp = s.spend
-      if (sp) {
-        var parts = ['今天花掉 ' + fmtMoney(sp.today, 'CNY')]
-        if (Number(sp.turnAmount) > 0) parts.push('本轮消耗 ' + fmtMoney(sp.turnAmount, 'CNY'))
-        lines.push(parts.join(' · '))
-      }
-      var peak = s.period === 'peak'
-      var left = s.periodNextChangeAt ? Math.max(0, s.periodNextChangeAt - Date.now()) : null
-      lines.push((peak ? '峰时' : '谷时') + (left !== null ? ' 距' + (peak ? '谷时' : '峰时') + hhmmss(left) : ''))
-    }
-    return lines
+    if (bubbleMode === 'event' && bubbleEventText && Date.now() < bubbleEventUntil) return [bubbleEventText]
+    return [activityLabels[latestView.activity] || activityLabels.IDLE]
   }
 
   function placeBubble() {
@@ -1421,352 +1101,47 @@
     bubbleHideTimer = setTimeout(function () {
       bubbleShown = false
       popBubbleOut()
-      if (bubbleTickTimer) { clearInterval(bubbleTickTimer); bubbleTickTimer = 0 }
     }, hideIn)
-    if (!bubbleTickTimer) {
-      bubbleTickTimer = setInterval(function () {
-        if (!bubbleShown) {
-          clearInterval(bubbleTickTimer); bubbleTickTimer = 0
-          return
-        }
-        // 事件文字已过期 → 直接收气泡（不显示常规内容）
-        if (bubbleMode === 'event' && Date.now() > bubbleEventUntil) {
-          bubbleShown = false
-          popBubbleOut()
-          clearInterval(bubbleTickTimer); bubbleTickTimer = 0
-          return
-        }
-        refreshBubble()
-      }, 1000)
-    }
   }
 
-  // ————————————————————— 谷价贴画（−50% 扫描线）—————————————————————
-  // 只在谷价时段、点击桌宠时弹一下：像素风绿底 + 横向扫描线 + 像素字体。
-  // 画布按 6× 绘制（40×24 逻辑像素 → 240×144 设备像素），保证像素边缘锐利。
-  var STICKER_BASE_W = 40
-  var STICKER_H = 24           // 逻辑像素高
-  var STICKER_SCALE = 3        // 逻辑 → CSS（3×），设备像素再 ×DPR
-  var stickerEl = null
-  var stickerCanvas = null
-  var stickerReady = false
-  var stickerW = 120           // 动态计算后的 CSS 尺寸
-  var stickerH = 72
-
-  function drawSticker() {
-    var LOG_H = STICKER_H
-    var S = STICKER_SCALE * 2 // 设备像素 / 逻辑像素
-    var cv = stickerCanvas
-    var ctx = cv.getContext('2d')
-
-    // 先按 12px 量一次文字宽度，再决定逻辑宽度（左右各留 7px）
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.font = '12px ArkPixel12, monospace'
-    var tw = 0
-    try { tw = ctx.measureText('-99%').width } catch (err) { tw = 30 }
-    var LOG_W = Math.max(STICKER_BASE_W, Math.ceil(tw) + 14)
-
-    stickerW = LOG_W * STICKER_SCALE
-    stickerH = LOG_H * STICKER_SCALE
-    cv.width = LOG_W * S
-    cv.height = LOG_H * S
-    cv.style.width = stickerW + 'px'
-    cv.style.height = stickerH + 'px'
-    if (stickerEl) {
-      stickerEl.style.width = stickerW + 'px'
-      stickerEl.style.height = stickerH + 'px'
-    }
-
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, cv.width, cv.height)
-    ctx.scale(S, S)
-    ctx.imageSmoothingEnabled = false
-
-    // 底：橄榄绿
-    ctx.fillStyle = '#3f6a12'
-    ctx.fillRect(0, 0, LOG_W, LOG_H)
-    // 横向扫描线（每 2 个逻辑像素一条）
-    ctx.fillStyle = 'rgba(0,0,0,.22)'
-    for (var y = 0; y < LOG_H; y += 2) ctx.fillRect(0, y, LOG_W, 1)
-    // 顶部一道高光
-    ctx.fillStyle = 'rgba(255,255,255,.10)'
-    ctx.fillRect(0, 0, LOG_W, 1)
-    // 双层描边
-    ctx.strokeStyle = '#2a4506'
-    ctx.lineWidth = 1
-    ctx.strokeRect(0.5, 0.5, LOG_W - 1, LOG_H - 1)
-    ctx.strokeStyle = 'rgba(182,242,74,.28)'
-    ctx.strokeRect(1.5, 1.5, LOG_W - 3, LOG_H - 3)
-
-    // 文字 −99%
-    ctx.fillStyle = '#b6f24a'
-    ctx.font = '12px ArkPixel12, monospace'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText('-99%', LOG_W / 2, LOG_H / 2 + 0.5)
-
-    // 底部一条亮线（扫描线残留感）
-    ctx.fillStyle = 'rgba(182,242,74,.5)'
-    ctx.fillRect(6, LOG_H - 4, LOG_W - 12, 1)
+  // 反馈序号在主进程生成。底层活动仍会更新，但反馈不会打断正在播放的点击段或 Talk。
+  var lastFeedback = 0
+  var displayedActivity = 'IDLE'
+  var deferredFeedback = null
+  var feedbackVisuals = {
+    COMPLETED: ['Happy', '这一轮完成啦！', 'coin'],
+    INTERRUPTED: ['Sad_Begin', '欸？怎么突然掐断了？', 'turnfail'],
+    ERROR: ['Sad_Begin', '啧，这次出错了博士……', 'turnfail'],
+    STOPPED: [null, 'Codex 暂时停下了']
   }
 
-  function ensureSticker() {
-    if (stickerEl) return
-    stickerCanvas = document.createElement('canvas')
-    stickerEl = document.createElement('div')
-    stickerEl.id = 'dsh-closure-pet-sticker'
-    // z-index 与桌宠同级但后插入 → 盖在桌宠身上（"贴"上去）
-    stickerEl.style.cssText = [
-      'position:fixed', 'z-index:2147482000', 'pointer-events:none',
-      'display:none', 'will-change:transform,opacity',
-      'image-rendering:pixelated',
-    ].join(';')
-    stickerCanvas.style.cssText = 'display:block;image-rendering:pixelated'
-    stickerEl.appendChild(stickerCanvas)
-    document.body.appendChild(stickerEl)
+  function renderFeedback() {
+    if (!deferredFeedback || latestView.activity !== 'IDLE' || talkLock || layers.overlay || document.hidden) return
+    var feedback = deferredFeedback
+    deferredFeedback = null
+    if (feedback.expiresAt <= Date.now()) return
+    var visual = feedbackVisuals[feedback.kind]
+    if (!visual) return
+    lastFeedback = feedback.sequence
+    if (visual[0]) playOverlay(visual[0])
+    showBubble(visual[1], 2600)
+    if (visual[2]) playSound(visual[2])
   }
 
-  function showValleySticker() {
-    var s = lastState
-    if (!s || s.period !== 'valley') return // 只在谷价弹
-    if (!settings.bubble) return             // 跟气泡同一个"减少干扰"开关
-    ensureSticker()
-    if (!stickerReady) {
-      try {
-        document.fonts.load('12px ArkPixel12').then(function () {
-          drawSticker(); stickerReady = true
-        }).catch(function () { drawSticker(); stickerReady = true })
-      } catch (err) { drawSticker(); stickerReady = true }
-      drawSticker()
-      stickerReady = true
-    }
-
-    var petSize = size()
-    var cx = pet.pos.x + petSize.w / 2
-    // 贴着角色本体（而不是画布边缘）：右侧时贴左半身，左侧时贴右半身
-    var leftOfPet = cx > window.innerWidth / 2
-    var left = leftOfPet ? Math.round(cx - stickerW - 8) : Math.round(cx + 8)
-    left = Math.min(Math.max(8, left), window.innerWidth - stickerW - 8)
-    var top = Math.round(pet.pos.y + petSize.h * 0.18)
-    top = Math.min(Math.max(8, top), window.innerHeight - stickerH - 8)
-    stickerEl.style.left = left + 'px'
-    stickerEl.style.top = top + 'px'
-    stickerEl.style.display = 'block'
-
-    try {
-      stickerEl.getAnimations().forEach(function (a) { a.cancel() })
-      // 从下往上"飘"出来：一条连续的贝塞尔上升曲线，没有中途停顿
-      //   · transform 全程单调上浮（26px → -40px），用 ease-out 贝塞尔收尾
-      //   · 透明度只在前 18% 淡入，后 45% 开始随上浮一起淡出
-      stickerEl.animate([
-        { opacity: 0, transform: 'translateY(26px) scale(.94)', easing: 'cubic-bezier(.18,.89,.32,1)' },
-        { opacity: 1, transform: 'translateY(6px) scale(1)', offset: 0.18, easing: 'cubic-bezier(.25,.8,.35,1)' },
-        { opacity: 1, transform: 'translateY(-14px) scale(1.02)', offset: 0.52, easing: 'cubic-bezier(.4,0,.7,.5)' },
-        { opacity: 0, transform: 'translateY(-42px) scale(1.04)', offset: 1 },
-      ], { duration: 1000, easing: 'linear', fill: 'forwards' }).onfinish = function () {
-        if (stickerEl) stickerEl.style.display = 'none'
-      }
-    } catch (err) {
-      // 老内核没有 WAAPI：退化成直接显示 1s
-      stickerEl.style.opacity = '1'
-      setTimeout(function () { if (stickerEl) stickerEl.style.display = 'none' }, 1000)
-    }
-  }
-
-  // ————————————————————— P4：宿主状态轮询 —————————————————————
-  // 每秒拉 /dsh-closure/state；用计数器增量识别事件（轮询丢帧也不会漏）。
-  var pollTimer = 0
-  var pollTimerMs = 0
-  var lastState = null
-  var toolPlayTimes = []
-  var TOOL_MIN_GAP = 1200      // 同类事件最小间隔
-  var TOOL_WINDOW = 10000      // 限流窗口
-  var TOOL_WINDOW_MAX = 3      // 窗口内最多播几次
-  var lowBalance = false
-
-  function toolOverlay(name) {
-    if (layers.overlay === 'Interact') return false // 用户点击优先
-    // 成功是"概率性庆祝"，失败仍然必报
-    if (name === 'Happy' && Math.random() > HAPPY_CHANCE) return false
-    var now = Date.now()
-    toolPlayTimes = toolPlayTimes.filter(function (t) { return now - t < TOOL_WINDOW })
-    var last = toolPlayTimes.length ? toolPlayTimes[toolPlayTimes.length - 1] : 0
-    if (now - last < TOOL_MIN_GAP) return false
-    if (toolPlayTimes.length >= TOOL_WINDOW_MAX) return false
-    toolPlayTimes.push(now)
-    playOverlay(name)
-    return true
-  }
-
-  // ————————————————————— 开屏时序 —————————————————————
-  // 常量（STARTUP_DELAY / STARTUP_GAP）定义在文件顶部的可调参数区。
-  //
-  // 语义：延迟到点后**强制插播**——不管当下是否在思考/输出、是否有覆盖动画，
-  // 都先演一遍开屏（峰谷 → 可选余额），演完再回到原本的工作层/基础层。
-  var startupTimer = 0
-  var startupPending = null
-  var startupHold = false // 开屏两段之间的空档：暂停状态驱动的动画切换
-
-  function scheduleStartup(peak, low) {
-    startupPending = { peak: !!peak, low: !!low }
-    clearTimeout(startupTimer)
-    startupTimer = setTimeout(runStartup, STARTUP_DELAY)
-  }
-
-  function cancelStartup() {
-    if (startupTimer) clearTimeout(startupTimer)
-    startupTimer = 0
-    startupPending = null
-  }
-
-  function runStartup() {
-    startupTimer = 0
-    var p = startupPending
-    startupPending = null
-    if (!p || !pet.state) return
-    // 强制插播：清掉 Talk 锁与挂起的覆盖动画，立刻把开屏演出来
-    talkLock = false
-    pendingOverlay = null
-    playOverlay(p.peak ? 'Sad_Begin' : 'Special_A', function () {
-      if (!p.low) { syncAnimation(true); return }
-      // 空档 STARTUP_GAP：保持上一段姿势不动（syncAnimation 会被 startupHold 挡住），
-      // 避免轮询把基础层切上来，导致"难过→点头→再难过"的抖动。
-      startupHold = true
-      setTimeout(function () {
-        startupHold = false
-        if (layers.overlay) return // 空档里已经有别的覆盖动画了，不打断
-        playOverlay('Sad_Begin')
-        showBubble('博士！预算快见底了\n该批经费啦！')
-        playSound('fail')
-      }, STARTUP_GAP)
-    })
-    showBubble(p.peak ? '开始按原价收费了哦博士~' : '可露希尔大减价时间到~\n冲啊博士！')
-  }
-
-  function applyState(s) {
-    if (!s || typeof s !== 'object') return
-    var prev = lastState
-    lastState = s
-    var first = !prev
-
-    var mode = s.work && s.work.mode
-    layers.work = mode === 'outputting' ? 'Talk' : (mode === 'thinking' ? 'Special_B' : null)
-
-    // 余额状态只在**读到真实数据**时切换；读取失败/未登录时保持原状态，
-    // 否则一次失败读数会被误判成"余额恢复"。
-    var balanceOk = !!(s.balance && s.balance.ok)
-    var low = !!(s.balance && s.balance.low)
-    if (first) {
-      lowBalance = low
-      layers.base = low ? 'Sad_Idle' : 'Idle'
-      // 启动时序延迟播放：等客户端首屏稳定后再演（默认 10s，
-      // localStorage 的 dshcl-startup-delay 可覆盖，方便调试）
-      scheduleStartup(s.period === 'peak', low)
-    } else if (balanceOk && low !== lowBalance) {
-      lowBalance = low
-      layers.base = low ? 'Sad_Idle' : 'Idle'
-      // 变低 → 难过一次；恢复 → 充值成功式（Special_A），不是难过
-      playOverlay(low ? 'Sad_Begin' : 'Special_A')
-      // 若同一轮还带 topUpSeq，交给下面的"充值到账"分支报，避免两句话打架
-      var sameTickTopUp = s.topUpSeq > ((prev && prev.topUpSeq) || 0)
-      if (low || !sameTickTopUp) showBubble(low ? '博士！预算快见底了\n该批经费啦！' : '经费到账\n可露希尔继续为你效力~')
-      playSound(low ? 'fail' : 'coin')
-    }
-
-    if (prev) {
-      if (s.tools && prev.tools) {
-        // 工具成功：只保留概率性的 Happy 动画，不出气泡、不播音效
-        if (s.tools.ok > prev.tools.ok) toolOverlay('Happy')
-        if (s.tools.fail > prev.tools.fail && toolOverlay('Sad_Begin')) {
-          showBubble('工具调用失败' + (s.tools.lastFailName ? '：' + s.tools.lastFailName : ''))
-          playSound('fail')
-        }
-      }
-      // 模型/轮次级错误：只报反馈内容（气泡此时不显示余额/花费）
-      var prevErrCount = (prev.errors && prev.errors.count) || 0
-      var curErrCount = (s.errors && s.errors.count) || 0
-      if (curErrCount > prevErrCount) {
-        var errMsg = String((s.errors && s.errors.message) || '').slice(0, 40)
-        playOverlay('Sad_Begin')
-        showBubble('出错了' + (errMsg ? '：' + errMsg : ''), 4600)
-        playSound('fail')
-      }
-      if (s.topUpSeq > prev.topUpSeq) {
-        playOverlay('Special_A')
-        showBubble('感谢惠顾~\n采购部随时欢迎下次光临！')
-        playSound('coin')
-      }
-      // 本轮结束（turn/end）：完成 / 中断 / 出错各给一句反馈
-      var prevTurnEnd = (prev.turnEnd && prev.turnEnd.seq) || 0
-      var curTurnEnd = (s.turnEnd && s.turnEnd.seq) || 0
-      if (curTurnEnd > prevTurnEnd) {
-        var kind = (s.turnEnd && s.turnEnd.kind) || 'completed'
-        if (kind === 'completed') {
-          // 完成不播动画、不播音效，只把信息对话框叫出来（余额/今日/本轮/峰谷）
-          showBubble()
-        } else if (kind === 'error') {
-          playOverlay('Sad_Begin')
-          showBubble('啧，这次出错了博士……')
-          playSound('turnfail')
-        } else {
-          playOverlay('Sad_Begin')
-          showBubble('欸？怎么突然掐断了？')
-          playSound('turnfail')
-        }
-      }
-      if (s.periodSeq > prev.periodSeq) {
-        playOverlay(s.period === 'peak' ? 'Sad_Begin' : 'Special_A') // 谷时用 Special_A（充值式），不用 Happy
-        showBubble(s.period === 'peak' ? '开始按原价收费了哦博士~' : '可露希尔大减价时间到~\n冲啊博士！')
-      }
-    }
-    // 气泡开着的时候顺带刷新数字（余额 / 倒计时）
-    if (bubbleShown) refreshBubble()
+  function applyView(view) {
+    latestView = view
+    if (phase !== 'running' || drag) return
+    var prior = displayedActivity
+    displayedActivity = view.activity
+    layers.work = view.activity === 'TALKING' ? 'Talk'
+      : view.activity === 'WAITING_APPROVAL' ? 'Special_A'
+      : view.activity === 'THINKING' || view.activity === 'WORKING' ? 'Special_B' : null
+    deferredFeedback = view.feedback?.sequence > lastFeedback ? view.feedback : null
+    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(activityLabels.WAITING_APPROVAL)
+    renderFeedback()
     syncAnimation(false)
   }
 
-  function pollState() {
-    fetch(PREFIX + '/state', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null })
-      .then(function (s) { try { applyState(s) } catch (err) {} })
-      .catch(function () { /* 路由不可用就纯待机，不报错 */ })
-  }
-
-  function startPolling() {
-    pollState()
-    setPollInterval(1000)
-  }
-
-  // 前台 1s 轮询；后台降到 5s（省电，且后台本来就看不到）
-  function setPollInterval(ms) {
-    if (pollTimer && pollTimerMs === ms) return
-    if (pollTimer) clearInterval(pollTimer)
-    pollTimerMs = ms
-    pollTimer = setInterval(pollState, ms)
-  }
-
-  // 宿主侧持久化设置（$DSH_HOME/.dshcl.json）优先于 localStorage
-  function loadHostConfig() {
-    fetch(PREFIX + '/config', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null })
-      .then(function (cfg) {
-        var s = cfg && cfg.settings
-        if (!s) return
-        if (s.mirror === 'auto' || s.mirror === 'always' || s.mirror === 'never') settings.mirror = s.mirror
-        if (isFinite(Number(s.size))) settings.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, Number(s.size)))
-        if (typeof s.bubble === 'boolean') settings.bubble = s.bubble
-        if (isFinite(Number(s.opacity))) settings.opacity = Math.min(1, Math.max(0.3, Number(s.opacity)))
-        if (typeof s.sound === 'boolean') settings.sound = s.sound
-        if (isFinite(Number(s.volume))) settings.volume = Math.min(1, Math.max(0, Number(s.volume)))
-        layout()
-        repositionForAnchor()
-        resolveFlip()
-        applyOpacity()
-        saveSettings(true)
-      })
-      .catch(function () { /* 宿主不可用就沿用 localStorage */ })
-  }
-
-  // ————————————————————— 启动 —————————————————————
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement('script')
@@ -1795,10 +1170,19 @@
   }
 
   ;(async function boot() {
+    var graphicsBoot = false
     try {
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
-      var forceCanvas = /[?&]canvas=1/.test(location.search) ||
-        (function () { try { return localStorage.getItem('dshcl-force-canvas') === '1' } catch (e) { return false } })()
+      api.onPointer(function (point) { pointer = point; updateHit() })
+      api.onMirror(function (left) { displayLeft = left; resolveFlip() })
+      api.onSettings(function () { if (phase === 'running') openPanel() })
+      var initial = await api.initialize()
+      Object.assign(settings, initial.appearance)
+      displayLeft = initial.left
+      latestView = initial.view
+      api.onView(applyView)
+
+      var forceCanvas = new URLSearchParams(location.search).get('canvas') === '1'
       var gl = null
       if (!forceCanvas) {
         try {
@@ -1810,14 +1194,20 @@
       }
 
       var texts = await Promise.all([
-        fetchText(PREFIX + '/assets/spine/' + MODEL + '.atlas'),
-        fetchText(PREFIX + '/assets/spine/' + MODEL + '.json'),
+        fetchText('/assets/spine/' + MODEL + '.atlas'),
+        fetchText('/assets/spine/' + MODEL + '.json'),
       ])
-      var image = await loadImage(PREFIX + '/assets/spine/' + MODEL + '.png')
+      var image = await loadImage('/assets/spine/' + MODEL + '.png')
 
       var atlas, data, skeleton
       if (gl) {
-        await loadScript(PREFIX + '/assets/vendor/spine-webgl.js')
+        graphicsBoot = true
+        canvas.addEventListener('webglcontextlost', function (event) {
+          event.preventDefault()
+          stop()
+          api.fault('graphics')
+        }, { once: true })
+        await loadScript('/assets/vendor/spine-webgl.js')
         if (!window.spine || !window.spine.webgl) throw new Error('spine-webgl 未挂载到 window.spine')
         pet.gl = gl
         pet.mode = 'gl'
@@ -1829,7 +1219,7 @@
         skeleton = new spine.Skeleton(data)
       } else {
         log('WebGL 不可用 → 使用 canvas 2D 降级')
-        await loadScript(PREFIX + '/assets/vendor/spine-canvas.js')
+        await loadScript('/assets/vendor/spine-canvas.js')
         if (!window.spine || !window.spine.canvas) throw new Error('spine-canvas 未挂载到 window.spine')
         pet.mode = 'canvas'
         pet.ctx = canvas.getContext('2d')
@@ -1865,7 +1255,6 @@
 
       pet.skeleton = skeleton
       pet.state = state
-      pet.stateData = stateData
       if (pet.mode === 'gl') {
         pet.renderer = new spine.webgl.SceneRenderer(canvas, context, false)
         pet.camera = pet.renderer.camera
@@ -1875,122 +1264,30 @@
       }
 
       layout()
-      placeFromStorage()
+      resolveFlip()
       applyOpacity()
       playLoop('Idle', true)
       start()
-      startPolling()
-      loadHostConfig()
+      applyView(latestView)
       loadSounds()
       log('启动完成', names.length, 'animations · size', settings.size, '· mirror', settings.mirror)
 
-      window.__dshClosurePet = {
-        phase: 'running',
-        animations: names,
-        play: function (name, loop) {
-          layers.overlay = null   // 手动播放视为最高优先级，先清掉覆盖层
-          pet.segment = null
-          loop ? playLoop(name, true) : playSegment2(name)
-        },
-        segments: function () { return [segmentRange(0), segmentRange(1)] },
-        openPanel: openPanel,
-        closePanel: closePanel,
-        get settings() { return { mirror: settings.mirror, size: settings.size, bubble: settings.bubble, opacity: settings.opacity, sound: settings.sound, volume: settings.volume } },
-        get split() { return INTERACT_SPLIT },
-        setSettings: function (patch) {
-          if (patch) {
-            if (patch.mirror) settings.mirror = patch.mirror
-            if (patch.size) settings.size = Number(patch.size)
-            if (typeof patch.bubble === 'boolean') settings.bubble = patch.bubble
-            if (patch.opacity) settings.opacity = Number(patch.opacity)
-            if (typeof patch.sound === 'boolean') settings.sound = patch.sound
-            if (patch.volume !== undefined) settings.volume = Number(patch.volume)
-          }
-          saveSettings(true); layout(); repositionForAnchor(); resolveFlip(); applyOpacity()
-          if (!settings.bubble) hideBubble()
-        },
-        resetPosition: resetPosition,
-        hitTest: hitTest,
-        applyState: applyState, // 调试用：手动灌一份 /state 数据
-        showBubble: showBubble,
-        showValleySticker: showValleySticker,
-        hideBubble: hideBubble,
-        get layers() { return { base: layers.base, work: layers.work, overlay: layers.overlay } },
-        get loops() { return LOOP_RANGES },
-        get sounds() {
-          var out = {}
-          Object.keys(soundBuffers).forEach(function (k) { out[k] = !!soundBuffers[k] })
-          return { loaded: out, ctx: audioCtx ? audioCtx.state : null, enabled: settings.sound, volume: settings.volume }
-        },
-        playSound: playSound,
-        runStartup: runStartup,
-        cancelStartup: cancelStartup,
-        get startup() { return { pending: !!startupPending, delay: STARTUP_DELAY, gap: STARTUP_GAP } },
-        setLoop: function (name, from, to) {
-          if (from === null || from === undefined) delete LOOP_RANGES[name]
-          else LOOP_RANGES[name] = { from: Number(from), to: Number(to) }
-          return LOOP_RANGES[name] || null
-        },
-        get trackTime() {
-          var cur = pet.state && pet.state.getCurrent(0)
-          return cur ? cur.trackTime : null
-        },
-        // 调试：把某个动画冻结在指定时刻并立刻画一帧（用于检查取景是否裁切）
-        poseAt: function (name, time) {
-          if (!pet.state) return null
-          stop()
-          layers.overlay = null
-          pet.segment = null
-          pet.pingpong = null
-          pet.current = name
-          pet.state.clearTracks()
-          pet.skeleton.setToSetupPose()
-          pet.skeleton.setSlotsToSetupPose()
-          var e = pet.state.setAnimation(0, name, false)
-          if (e) { e.trackTime = time; e.animationLast = time }
-          pet.state.update(0)
-          pet.state.apply(pet.skeleton)
-          pet.skeleton.updateWorldTransform()
-          var gl = pet.gl
-          gl.clear(gl.COLOR_BUFFER_BIT)
-          pet.renderer.begin()
-          pet.renderer.drawSkeleton(pet.skeleton, false)
-          pet.renderer.end()
-          return { name: name, time: time }
-        },
-        resume: function () { pet.lastTime = 0; if (!pet.raf) pet.raf = requestAnimationFrame(frame) },
-        get lastState() { return lastState },
-        get animation() {
-          var cur = pet.state && pet.state.getCurrent(0)
-          return cur && cur.animation ? cur.animation.name : null
-        },
-        get segmentInfo() { return pet.segment ? { to: pet.segment.to, index: pet.segment.index } : null },
-        get position() { return pet.pos && { x: pet.pos.x, y: pet.pos.y, flipped: pet.flipped } },
-        get debug() {
-          var cam = pet.camera
-          var vp = null
-          try { vp = Array.from(pet.gl.getParameter(pet.gl.VIEWPORT)) } catch (err) { vp = String(err) }
-          return {
-            mode: pet.mode,
-            dpr: Math.min(window.devicePixelRatio || 1, 2),
-            cssW: host.offsetWidth, cssH: host.offsetHeight,
-            canvasW: canvas.width, canvasH: canvas.height,
-            glViewport: vp,
-            frames: pet.frames,
-            zoom: cam && cam.zoom, camPos: cam && { x: cam.position.x, y: cam.position.y },
-            camViewport: cam && { w: cam.viewportWidth, h: cam.viewportHeight },
-            settings: { mirror: settings.mirror, size: settings.size },
-          }
-        },
+      // 只读的渲染诊断，供 Electron 冒烟测试与故障排查使用。
+      window.__closurePet = {
+        animations: Object.freeze(names),
+        get phase() { return phase },
+        get mode() { return pet.mode },
+        get animation() { return pet.current },
+        get frames() { return pet.frames },
+        get activity() { return latestView.activity },
+        get feedback() { return latestView.feedback?.kind },
+        get trackTime() { return pet.state.getCurrent(0)?.trackTime },
+        get segment() { return pet.segment?.index },
       }
     } catch (err) {
+      if (graphicsBoot) { api.fault('graphics'); return }
       fail('桌宠加载失败：' + String((err && err.message) || err))
     }
   })()
 
-  // 调试用：按名字播一段单次动画（Interact 走分段逻辑）
-  function playSegment2(name) {
-    if (name === 'Interact') return playSegment()
-    return playOverlay(name)
-  }
 })()
