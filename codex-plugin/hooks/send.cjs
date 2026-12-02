@@ -1,6 +1,7 @@
 'use strict'
 
 const { readFile } = require('node:fs/promises')
+const { homedir } = require('node:os')
 const { join } = require('node:path')
 const { request } = require('node:http')
 
@@ -75,8 +76,8 @@ async function run(mode = 'hook', raw) {
   const deadline = setTimeout(() => process.exit(0), 850).unref()
   const sentAt = Date.now()
   try {
-    const file = process.env.CLOSURE_PET_BRIDGE_FILE ||
-      (process.env.APPDATA && join(process.env.APPDATA, 'Codex Closure Pet', 'bridge.json'))
+    const appData = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : process.env.APPDATA
+    const file = process.env.CLOSURE_PET_BRIDGE_FILE || (appData && join(appData, 'Codex Closure Pet', 'bridge.json'))
     const payload = mode === 'notify' ? JSON.parse(raw) : await stdinJson()
     await send(normalize(mode, payload, sentAt), file)
   } catch { /* Desktop pet is optional for every Codex invocation. */ }

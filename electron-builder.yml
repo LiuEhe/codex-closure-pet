@@ -12,14 +12,39 @@ files:
   - LICENSE
   - NOTICE.md
 extraResources:
-  - from: packaging/app-icon.ico
-    to: app-icon.ico
+  - from: assets
+    to: assets
+    filter:
+      - spine/**
+      - vendor/**
+      - audio/**
+      - fonts/**
+  - from: codex-plugin
+    to: codex-plugin
+  - from: scripts/marketplace.json
+    to: scripts/marketplace.json
 asar: true
 npmRebuild: false
 win:
   target: nsis
   icon: packaging/app-icon.ico
   signExecutable: false
+  extraResources:
+    - from: packaging/app-icon.ico
+      to: app-icon.ico
+mac:
+  target: dmg
+  artifactName: Codex-Closure-Pet-${version}-mac-${arch}.${ext}
+  minimumSystemVersion: '13.0'
+  icon: packaging/app-icon.png
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  extendInfo:
+    LSUIElement: true
+  extraResources:
+    - from: packaging/app-icon.png
+      to: app-icon.png
 nsis:
   oneClick: false
   perMachine: false

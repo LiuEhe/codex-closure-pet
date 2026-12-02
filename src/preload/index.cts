@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { PetAppearance } from '../main/settings.js'
+import type { PetAppearance, Point } from '../main/settings.js'
 import type { PetView } from '../pet/types.js'
 
 function listen<T>(channel: string, callback: (value: T) => void) {
@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('closurePet', {
   initialize: () => ipcRenderer.invoke('pet:initialize'),
   appearance: (settings: PetAppearance) => ipcRenderer.send('pet:appearance', settings),
   hit: (value: boolean) => ipcRenderer.send('pet:hit', value),
-  drag: (phase: 'start' | 'move' | 'end' | 'cancel') => ipcRenderer.send('pet:drag', phase),
+  drag: (phase: 'start' | 'move' | 'end' | 'cancel', anchor?: Point) => ipcRenderer.send('pet:drag', { phase, anchor }),
   reset: () => ipcRenderer.send('pet:reset'),
   fault: (kind: 'assets' | 'graphics') => ipcRenderer.send('pet:fault', kind),
   onView: (callback: (view: PetView) => void) => listen('pet:view', callback),

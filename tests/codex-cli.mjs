@@ -77,7 +77,7 @@ export async function confirmPluginDiscovery(fixture) {
   }
 }
 
-export async function triggerNotify(fixture) {
+export async function triggerNotify(fixture, notifyEnabled = true) {
   let requests = 0
   const provider = createServer((req, res) => {
     req.resume()
@@ -105,7 +105,7 @@ export async function triggerNotify(fixture) {
       'model_provider = "closure_mock"',
       'model = "gpt-5.4"',
       'model_reasoning_effort = "low"',
-      'notify = ' + JSON.stringify(notify),
+      ...(notifyEnabled ? ['notify = ' + JSON.stringify(notify)] : []),
       '[analytics]',
       'enabled = false',
       '[model_providers.closure_mock]',
@@ -120,10 +120,12 @@ export async function triggerNotify(fixture) {
     ].join('\n')
     await writeFile(join(fixture.codexHome, 'config.toml'), config)
     const result = await fixture.run(['--no-daemon', '-a', 'never', '-s', 'read-only', 'exec',
-      '--ephemeral', '--skip-git-repo-check', '--json', 'Reply CLOSURE_OK. Do not use tools.'])
+      ...(notifyEnabled ? ['--ephemeral'] : []), '--skip-git-repo-check', '--json', 'Reply CLOSURE_OK. Do not use tools.'])
     assert.ok(requests > 0)
     assert.match(result.stdout, /"type":"turn.completed"/)
     assert.match(result.stdout, /CLOSURE_OK/)
+    return result.stdout.split(/\r?\n/).filter((line) => line.startsWith('{')).map((line) => JSON.parse(line))
+      .find((event) => event.type === 'thread.started')?.thread_id
   } finally {
     provider.close()
     provider.closeAllConnections()

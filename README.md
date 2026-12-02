@@ -1,6 +1,6 @@
 # Codex Closure Pet
 
-Windows 10/11 x64 桌宠。可露希尔在独立透明窗口中运行，未连接 Codex 时播放原版待机动画。已启用并信任 Hooks 的本地 Codex 会话可以驱动思考、工具执行、审批提醒和中断反馈。
+支持 Windows 10/11 x64 和 macOS 13+ 的桌宠。可露希尔在独立透明窗口中运行，未连接 Codex 时播放原版待机动画。已启用并信任 Hooks 的本地 Codex 会话可以驱动思考、工具执行、审批提醒和中断反馈。
 
 ## 开发启动
 
@@ -11,13 +11,15 @@ npm ci
 npm start
 ```
 
-首次启动时 Electron npm 包会下载 Windows 运行时。开发模式的托盘里有「模拟动画」。左键点击角色会随机播放原版 `Interact` 的一段。按住拖动时保持当前姿势，松开后恢复动画并沿用四分区吸附。透明像素支持鼠标穿透。右键角色或从托盘打开设置。置顶、隐藏、显示、退出和安装版开机启动都在托盘菜单中。
+安装依赖时 Electron npm 包会下载当前平台的运行时。桌宠菜单位于 Windows 系统托盘或 macOS 顶部菜单栏，开发版菜单含「模拟动画」。左键点击角色会随机播放原版 `Interact` 的一段。长按和拖动时动画继续播放，松开后平滑吸附到边缘。透明像素支持鼠标穿透。右键角色或从桌宠菜单打开设置。置顶、隐藏、显示、退出和安装版的登录启动都在菜单中。
 
 ## 连接 Codex
 
 ### 安装官方本地插件
 
-保持桌宠运行，并保证 `node.exe` 在 Codex 客户端进程的 PATH 里。以当前用户从源码目录运行：
+保持桌宠运行，从桌宠菜单选择「连接 Codex」并确认安装。安装版自带插件。Windows 上请保证 `node.exe` 在 Codex 客户端的 PATH 里。macOS 上桌宠会查找 PATH 及 Homebrew 的常见安装位置，并将找到的 Node.js 路径写入本地插件。如果 Node.js 只在终端的版本管理器中可用，请先退出桌宠，再从能运行 `node` 的终端直接启动桌宠后安装插件。
+
+Windows 也可以从源码目录执行：
 
 ```powershell
 .\scripts\codex-plugin.ps1 -Action Install
@@ -29,7 +31,7 @@ npm start
 
 Codex Desktop 本机安装版本为 `26.1111.2228.0`。官方文档说明 Desktop 与 CLI 支持审阅本地 Hooks。Desktop、VS Code 扩展和远程会话的实际投递取决于各客户端版本、执行环境及管理员策略。[Codex Hooks 文档](https://learn.chatgpt.com/docs/hooks)
 
-### 启用 CLI 完成通知
+### Windows 上启用 CLI 完成通知
 
 `notify` 可单独使用，也可与插件同时使用。它只能提供文档列出的 `agent-turn-complete`，想在 CLI 收到完成庆祝时启用它。先备份：
 
@@ -52,15 +54,20 @@ if (Test-Path -LiteralPath $codexConfig) {
 | `UserPromptSubmit` / `PreModelRequest` | 思考，`Special_B` 原版点头循环；模型继续请求时恢复活动 |
 | `PreToolUse` / `PostToolUse` | 工作，`Special_B` 连贯播放；最后一个工具结束后回思考 |
 | `PermissionRequest` | `Special_A` 和像素审批气泡 |
-| `Stop` | 结束活动，短暂等待同轮通知后可显示中性提示 |
-| `agent-turn-complete` | `Happy`、原版音效和气泡，随后待机 |
+| `Stop` | 结束当前活动并开始核对同一轮的终态 |
+| App Server 确认同一轮 `completed`，或收到 `agent-turn-complete` | `Happy`、原版音效和气泡，随后待机 |
 | `Interrupt` | `Sad_Begin`、原版中断音效和气泡 |
 | `SessionEnd` | 清理对应会话的活动状态 |
-| 开发模式说话、错误模拟 | `Talk` 播完整段、`Sad_Begin` 错误反馈 |
+| App Server 确认同一轮 `failed` | `Sad_Begin` 错误反馈 |
+| 开发模式说话模拟 | `Talk` 播完整段 |
 
 钩子只转发会话、轮次、工具调用 ID 和事件类型。任务期间的钩子在后台运行，Codex 在会话关闭时同步发出 `SessionEnd`，该命令由 Codex 限时 1 秒，本地回环请求最多等 160 毫秒。桌宠处理重复和乱序工具事件，并在其他轮次活跃时优先展示活动。审批指示在模型继续、轮次结束或两分钟超时后收起。强制杀死 Codex 或丢失结束事件时，桌宠在最后活动 15 分钟后回到待机。
 
-普通 `Stop` 可以继续同一轮。完成动画反映轮次完成通知。Hooks/notify 缺少稳定的文字增量和所有轮次错误的信号，所以 `TALKING` 和 `ERROR` 在当前应用里可通过开发菜单验证。App Server 提供 JSON-RPC `turn/completed` 终态和 `item/agentMessage/delta`，适合拥有会话连接的适配器。单独启动一个 App Server 不会自动订阅已打开的 Desktop 聊天，本项目的日常联动由原客户端 Hooks 驱动。[App Server 协议](https://learn.chatgpt.com/docs/app-server)
+普通 `Stop` 可以继续同一轮。桌宠收到 Stop 后，通过官方 App Server 的 `thread/turns/list` 复核该轮终态，请求省略会话条目。分叉会话通过所属会话 ID 找到对应线程，再匹配确切轮次。读取不到终态时直接回到待机。已保存轮次可使用此方式确认完成、中断或错误。实时活动由 Desktop 或 CLI 的本地 Hooks 驱动。说话动画可在开发菜单模拟。[App Server 协议](https://learn.chatgpt.com/docs/app-server)
+
+### 查看 Codex 额度
+
+在托盘选择「查看 Codex 额度」。桌宠用本机已登录的 Codex 调用 `account/rateLimits/read`，显示各窗口剩余百分比、重置时间以及服务返回的额外点数。使用 ChatGPT 登录时可用，查询独立于插件信任状态。[官方额度接口](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
 
 ## Windows 本机安装
 
@@ -69,9 +76,9 @@ npm ci
 npm run dist:win
 ```
 
-运行 `dist/Codex-Closure-Pet-1.0.2-x64-Setup.exe`。安装程序未签名。首次启动如果缺少素材，会打开 Windows 目录选择器。选择个人持有的原项目目录或其中的 `assets` 文件夹，即可校验 SHA256、导入到 `%APPDATA%\Codex Closure Pet\assets` 并启动桌宠。目录选错或素材损坏时可以重新选择。取消后，下次启动可继续导入。已导入完整素材的用户直接进入桌宠。
+运行 `dist/Codex-Closure-Pet-1.0.5-x64-Setup.exe`。安装程序未签名。安装器会更新桌面快捷方式的头像 ICO 路径。桌宠首次启动时会校验并直接读取安装目录 `resources\assets` 中自带的素材，无需手动导入。
 
-也可提前运行 `npm run assets:import` 使用仓库素材，或用 `npm run assets:import -- 'D:\路径\assets'` 指定本地目录。安装包包含应用、Electron、从参考图截取的头像图标和校验清单。素材授权见 [NOTICE.md](NOTICE.md)。开发仓库及本地素材应保持私有。
+内置素材缺失或校验失败时，桌宠会尝试读取 `%APPDATA%\Codex Closure Pet\assets`。如果该目录也无法通过校验，会弹窗让你选择个人持有的原项目目录或 `assets` 文件夹，校验并导入素材。也可用 `npm run assets:import` 提前导入仓库素材。含现有素材的安装包仅供个人本机自用。素材授权见 [NOTICE.md](NOTICE.md)。
 
 桌宠设置保存在 `%APPDATA%\Codex Closure Pet\settings.json`。备份或恢复该文件前先退出桌宠。卸载时先退出桌宠，再从 Windows「已安装的应用」卸载；安装器会清理本应用的启动项。独立移除 Codex 插件可运行：
 
@@ -81,6 +88,54 @@ npm run dist:win
 
 如果手工配置了 `notify`，卸载时只移除本应用添加的那一行。配置恢复时优先从备份取回本应用改动涉及的键，保留备份之后的其他修改。Windows 卸载会保留设置、本地素材和日志，确认无需保留后可手动移除对应应用数据目录。
 
+## macOS 本机打包与测试
+
+目前已在 Windows 验证共享代码和素材校验。macOS 的 DMG 构建、安装和桌面交互待按下面的步骤在 Mac 实机验证。
+
+### 准备项目并运行开发版
+
+在 macOS 13 或更高版本上准备 Node.js 22.12+。把当前项目目录拷到 Mac，包含 `assets/`、`assets.sha256`、`packaging/` 和 `codex-plugin/`。如果 macOS 改动还在工作区里，请一起复制新增文件和未提交的修改。`node_modules/`、`build/`、`dist/` 和本地缓存可以跳过，Mac 会重新安装依赖和构建。
+
+在项目根目录执行下面的命令。`node` 应显示 `darwin arm64`（Apple Silicon）或 `darwin x64`（Intel）。如果 Apple Silicon Mac 显示 `x64`，当前 Node.js 正通过 Rosetta 运行。建议换成原生 arm64 Node.js 后再安装依赖和测试。
+
+```sh
+node --version
+node -p 'process.platform + " " + process.arch'
+npm ci
+npm test
+npm start
+```
+
+开发版启动后，桌宠应播放待机动画，顶部菜单栏应出现头像图标。可从菜单的「模拟动画」检查思考、工作、等待审批、完成和中断。确认后从菜单退出桌宠，再打包。
+
+### 构建并安装 DMG
+
+在 Mac 上运行以下命令。默认构建当前 Node.js 的架构。
+
+```sh
+npm run dist:mac
+npm run test:electron -- --first-run --asar
+```
+
+第二条命令用空的临时用户数据目录运行打包版，验证内置素材能直接渲染，且启动时未弹出素材选择器。测试读取与当前 Node.js 架构对应的 `dist/mac-arm64/` 或 `dist/mac/`。如需为另一种架构打包，可用 `npm run dist:mac -- --arm64` 或 `npm run dist:mac -- --x64`，再在对应架构上验证。
+
+打开 `dist/Codex-Closure-Pet-1.0.5-mac-arm64.dmg` 或 `dist/Codex-Closure-Pet-1.0.5-mac-x64.dmg`，把 `.app` 拖到「应用程序」，再从那里打开。本机测试包采用临时签名（ad hoc），未经 Apple 公证。含现有素材的安装包仅供个人本机自用。 [素材授权说明](NOTICE.md)
+
+### 真机检查清单
+
+- [ ] **首次打开。** 直接显示桌宠并播放待机动画，无需导入素材。屏幕顶部有桌宠菜单，可以隐藏、显示和退出应用。
+- [ ] **窗口交互。** 点角色能播放点击动作，点透明区域能操作后方窗口。拖到屏幕边缘并松开时会吸附。有外接屏时，再检查跨屏拖动和不同缩放比例下的点击位置。
+- [ ] **设置与重启。** 修改大小、音量或置顶状态，退出重开后检查设置和位置。需要验证登录启动时，开启菜单里的「开机启动」，在系统设置搜索「登录项」，再注销并重新登录检查。
+- [ ] **Codex 联动。** 先确认安装了 Node.js 和 Codex，再用菜单里的「连接 Codex」。重启 Codex，在 Hooks 设置里审阅并信任桌宠插件。在新本地会话里发一条会调用工具的请求，观察思考、工作和完成反馈。再试一次中断，确认桌宠能回到待机。
+
+设置、日志和手动导入的素材位于 `~/Library/Application Support/Codex Closure Pet`。遇到问题时，可在终端查看最近的桌宠日志。
+
+```sh
+tail -n 80 "$HOME/Library/Application Support/Codex Closure Pet/pet.log"
+```
+
+如果终端能运行 `node`，但桌宠菜单提示找不到 Node.js，可以先退出桌宠，再从该终端启动 `"/Applications/Codex Closure Pet.app/Contents/MacOS/Codex Closure Pet"`，然后在菜单里重新连接。需要手动导入素材时，从源码目录运行 `npm run assets:import`。卸载时先退出桌宠，再从「应用程序」移除它。
+
 ## 源码与验证
 
 | 部分 | 职责 |
@@ -88,8 +143,8 @@ npm run dist:win
 | `assets/pet.js` | 原版 Spine 加载、WebGL 与 Canvas 渲染、动画调度、点击段、音效及像素气泡 |
 | `src/main/`、`src/preload/` | 自定义本地资源协议、透明窗口、DPI、托盘、设置、最小 IPC |
 | `codex-plugin/`、`src/bridge/`、`src/pet/` | Hook/notify 转换、带令牌的回环桥、独立 TS 状态机 |
-| `scripts/`、`packaging/`、`electron-builder.yml` | 插件安装与备份、本地素材导入、Windows 安装包 |
-| `assets.sha256`、`tests/` | 原始素材基线、状态机与桥测试、Windows GUI/CLI 联调 |
+| `scripts/`、`packaging/`、`electron-builder.yml` | 插件安装与备份、本地素材导入、Windows 和 macOS 安装包 |
+| `assets.sha256`、`tests/` | 原始素材基线、状态机与桥测试、Electron GUI/CLI 联调 |
 
 改造前，Cordis 的 `apply(root)` 注入前端并注册 `agent/assistant-stream`、`tools/result`、`agent/error`、`agent/status` 和 `session/event`，还负责余额、计费与配置接口。原前端通过定时 HTTP 拉状态，使用 alpha 命中、浏览器拖动拦截及 Web Animations 气泡效果。独立版移除了这些宿主路由、计费逻辑、Cordis 入口和语言包。
 
@@ -101,8 +156,9 @@ npm run test:electron
 npm run test:electron -- --canvas
 npm run test:electron -- --drag
 npm run test:electron -- --first-run
+npm run test:electron -- --first-run --asar
 npm run test:electron -- --codex
 npm run verify:assets
 ```
 
-`--codex` 使用真实 CLI、临时 Codex 配置和本地模拟模型，验证通知对动画的影响并核实 App Server 的插件加载。其余 Electron 冒烟测试清空子进程 PATH，覆盖没有 Codex 可执行文件的桌宠启动。真实桌面体验仍需在目标机器检查跨显示器拖动与点击穿透、登录自启、Desktop 信任后投递和安装/卸载。
+`--first-run --asar` 在打包后验证应用用空用户数据目录直接读取内置素材。`--first-run` 验证没有内置素材时的手动导入。`--codex` 使用真实 CLI、临时 Codex 配置和本地模拟模型，验证通知对动画的影响并核实 App Server 的插件加载。其余 Electron 冒烟测试清空子进程 PATH，覆盖没有 Codex 可执行文件的桌宠启动。真实桌面体验仍需在目标机器检查跨显示器拖动与点击穿透、登录自启、Desktop 信任后投递和安装/卸载。

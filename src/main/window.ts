@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent, NativeImage, Rectangle } from 'electron'
 import { fileURLToPath } from 'node:url'
-import { parseAppearance } from './settings.js'
+import { isRecord, parseAppearance, parsePoint } from './settings.js'
 import type { Point, Settings } from './settings.js'
 import type { PetView } from '../pet/types.js'
 import { page } from './resources.js'
@@ -98,25 +98,31 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (!moved) return
     moved = false
     const from = win.getBounds()
-    const goal = fit(from, snap)
-    if (!snap || (from.x === goal.x && from.y === goal.y)) {
-      win.setBounds(goal)
+    if (!snap) {
       remember()
       send('pet:mirror', leftSide())
+      return
+    }
+    const goal = fit(from, true)
+    function settle() {
+      // Electron's DIP rounding can vary by one on a single display.
+      if (Math.abs(goal.width - from.width) > 1 || Math.abs(goal.height - from.height) > 1) win.setBounds(goal)
+      remember()
+      send('pet:mirror', leftSide())
+    }
+    if (from.x === goal.x && from.y === goal.y) {
+      settle()
       return
     }
     const started = Date.now()
     snapTimer = setInterval(() => {
       const fraction = Math.min(1, (Date.now() - started) / 220)
-      const remaining = fraction - 1
-      const progress = 1 + 2.56 * remaining ** 3 + 1.56 * remaining ** 2
+      const progress = 1 - (1 - fraction) ** 3
       win.setPosition(Math.round(from.x + (goal.x - from.x) * progress),
         Math.round(from.y + (goal.y - from.y) * progress))
       if (fraction < 1) return
       stopSnap()
-      win.setBounds(goal)
-      remember()
-      send('pet:mirror', leftSide())
+      settle()
     }, 16)
   }
 
@@ -192,15 +198,19 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     remember()
     send('pet:mirror', leftSide())
   })
-  listen('pet:drag', (phase) => {
-    if (!win.isVisible()) return
-    const cursor = screen.getCursorScreenPoint()
+  listen('pet:drag', (input) => {
+    if (!win.isVisible() || !isRecord(input)) return
+    const { phase } = input
     if (phase === 'start' && !ignored && !offset) {
+      const anchor = parsePoint(input.anchor)
+      if (!anchor || anchor.x < 0 || anchor.y < 0 ||
+          anchor.x >= cachedBounds.width || anchor.y >= cachedBounds.height) return
       stopSnap()
-      offset = { x: cursor.x - cachedBounds.x, y: cursor.y - cachedBounds.y }
+      offset = anchor
       capturing = true
       ignore()
     } else if (phase === 'move' && offset) {
+      const cursor = screen.getCursorScreenPoint()
       moved = true
       win.setPosition(cursor.x - offset.x, cursor.y - offset.y)
       refreshBounds()

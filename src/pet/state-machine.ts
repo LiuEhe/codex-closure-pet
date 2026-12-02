@@ -11,14 +11,13 @@ interface Turn {
   workingUntil: number
   talking: boolean
   stoppedAt?: number
-  terminal?: Exclude<Feedback, 'STOPPED'>
+  terminal?: Feedback
 }
 
 const MAX_TURNS = 128
 const MAX_TOOLS = 128
 const TURN_TTL = 15 * 60_000
 const APPROVAL_TTL = 2 * 60_000
-const STOP_GRACE = 800
 const TOMBSTONE_TTL = 60_000
 const FEEDBACK_TTL = 8000
 const FEEDBACK_GAP = 1600
@@ -26,7 +25,7 @@ const FEEDBACK_GAP = 1600
 export class PetStateMachine {
   private readonly turns = new Map<string, Turn>()
   private readonly endedSessions = new Map<string, number>()
-  private feedback?: NonNullable<PetView['feedback']> & { key: string; showAt: number }
+  private feedback?: NonNullable<PetView['feedback']> & { showAt: number }
   private sequence = 0
 
   ingest(event: Event, now = Date.now()) {
@@ -53,7 +52,6 @@ export class PetStateMachine {
       // A Stop hook may be followed by continuation with the same turn id.
       if ((event.kind !== 'start' && event.kind !== 'model-start') || event.sentAt <= turn.touchedAt) return
       turn = undefined
-      if (this.feedback?.key === key) this.feedback = undefined
     }
     if (!turn) {
       turn = {
@@ -71,7 +69,7 @@ export class PetStateMachine {
     if (final) {
       turn.terminal = final
       turn.expiresAt = now + TOMBSTONE_TTL
-      this.enqueue(final, key, now)
+      this.enqueue(final, now)
       return
     }
     if (turn.resumedAt !== undefined && event.sentAt < turn.resumedAt) return
@@ -80,7 +78,6 @@ export class PetStateMachine {
       turn.touchedAt = event.sentAt
       turn.stoppedAt = now
       turn.expiresAt = now + TOMBSTONE_TTL
-      this.enqueue('STOPPED', key, now, STOP_GRACE)
       return
     }
 
@@ -141,12 +138,9 @@ export class PetStateMachine {
   private lastFeedbackAt = -Infinity
   private shownSequence = 0
 
-  private enqueue(kind: Feedback, key: string, now: number, delay = 0) {
-    // A neutral Stop cannot displace a terminal outcome that is still waiting to be shown.
-    if (kind === 'STOPPED' && this.feedback && this.feedback.kind !== 'STOPPED' &&
-        this.feedback.sequence !== this.shownSequence) return
-    this.feedback = { kind, key, sequence: ++this.sequence, expiresAt: now + FEEDBACK_TTL,
-      showAt: Math.max(now + delay, this.lastFeedbackAt + FEEDBACK_GAP) }
+  private enqueue(kind: Feedback, now: number) {
+    this.feedback = { kind, sequence: ++this.sequence, expiresAt: now + FEEDBACK_TTL,
+      showAt: Math.max(now, this.lastFeedbackAt + FEEDBACK_GAP) }
   }
 
   private finalKind(kind: Event['kind']) {

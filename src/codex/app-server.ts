@@ -1,0 +1,121 @@
+import { execFile, spawn } from 'node:child_process'
+import { accessSync, constants, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, isAbsolute, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { promisify } from 'node:util'
+import { isRecord } from '../main/settings.js'
+
+const exec = promisify(execFile)
+
+function isExecutable(path: string) {
+  try {
+    accessSync(path, constants.X_OK)
+    return true
+  } catch { return false }
+}
+
+export function findOnPath(name: string) {
+  const entries = (process.env.PATH ?? '').split(delimiter)
+  if (process.platform === 'darwin') entries.push('/opt/homebrew/bin', '/usr/local/bin')
+  for (const entry of entries) {
+    const directory = entry.trim().replace(/^"|"$/g, '')
+    if (!isAbsolute(directory)) continue
+    const executable = join(directory, name)
+    if (isExecutable(executable)) return executable
+  }
+}
+
+export async function findCodexExecutable() {
+  if (process.platform === 'darwin') {
+    const executable = findOnPath('codex')
+    if (executable) return executable
+    for (const applications of ['/Applications', join(homedir(), 'Applications')]) {
+      const bundled = join(applications, 'Codex.app', 'Contents', 'Resources', 'codex')
+      if (isExecutable(bundled)) return bundled
+    }
+    throw new Error('找不到本机 Codex。请将 Codex.app 放入「应用程序」，或在终端安装 Codex CLI 后从该终端启动桌宠。')
+  }
+  const pathExecutable = findOnPath('codex.exe')
+  if (pathExecutable) return pathExecutable
+
+  // Explorer does not always inherit the PATH of an interactive terminal.
+  const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  try {
+    const { stdout } = await exec(powershell, [
+      '-NoProfile', '-NonInteractive', '-Command',
+      "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " +
+      "Get-AppxPackage -Name 'OpenAI.Codex' | ForEach-Object { Join-Path $_.InstallLocation 'app\\resources\\codex.exe' }",
+    ], { windowsHide: true, timeout: 4000, maxBuffer: 16384 })
+    const bundled = stdout.split(/\r?\n/).map((line) => line.trim()).find((line) => isAbsolute(line) && existsSync(line))
+    if (bundled) return bundled
+  } catch { /* Report the same actionable message for a missing executable. */ }
+  throw new Error('找不到本机 Codex。请确认已安装 Codex Desktop 或将 codex.exe 加入 PATH。')
+}
+
+export type Call = (method: string, params?: object) => Promise<unknown>
+
+export async function withAppServer<T>(executable: string, cwd: string, work: (call: Call) => Promise<T>,
+    signal?: AbortSignal): Promise<T> {
+  const child = spawn(executable, ['app-server', '--stdio'], {
+    cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  const output = createInterface({ input: child.stdout, crlfDelay: Infinity })
+  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>()
+  let id = 0
+  let failed: Error | undefined
+
+  function fail(error: Error) {
+    failed ??= error
+    for (const request of pending.values()) {
+      clearTimeout(request.timer)
+      request.reject(error)
+    }
+    pending.clear()
+  }
+  const closed = new Promise<void>((resolve) => child.once('close', () => {
+    fail(new Error('本机 Codex App Server 已关闭。'))
+    resolve()
+  }))
+  child.on('error', () => fail(new Error('无法启动本机 Codex App Server。')))
+  child.stdin.on('error', () => fail(new Error('无法连接本机 Codex App Server。')))
+  const abort = () => fail(new Error('Codex 操作已取消。'))
+  signal?.addEventListener('abort', abort, { once: true })
+  if (signal?.aborted) abort()
+  output.on('line', (line) => {
+    if (!line || line.length > 4 * 1024 * 1024) return
+    let reply: unknown
+    try { reply = JSON.parse(line) } catch { return }
+    if (!isRecord(reply) || typeof reply.id !== 'number' || reply.method !== undefined) return
+    const request = pending.get(reply.id)
+    if (!request) return
+    pending.delete(reply.id)
+    clearTimeout(request.timer)
+    if (reply.error) request.reject(new Error('Codex 未能执行请求。'))
+    else request.resolve(reply.result)
+  })
+
+  const call: Call = (method, params) => new Promise((resolve, reject) => {
+    if (failed) { reject(failed); return }
+    const requestId = ++id
+    const timer = setTimeout(() => {
+      pending.delete(requestId)
+      reject(new Error('等待 Codex 响应超时。'))
+    }, 10000)
+    pending.set(requestId, { resolve, reject, timer })
+    child.stdin.write(JSON.stringify({ id: requestId, method, params }) + '\n')
+  })
+
+  try {
+    await call('initialize', { clientInfo: { name: 'codex_closure_pet', version: '1' } })
+    child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n')
+    return await work(call)
+  } finally {
+    signal?.removeEventListener('abort', abort)
+    child.stdin.end()
+    const stop = setTimeout(() => child.kill(), 750)
+    await closed
+    clearTimeout(stop)
+    output.close()
+  }
+}

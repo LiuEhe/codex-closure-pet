@@ -12,7 +12,10 @@ app.setName('Codex Closure Pet')
 const firstRun = process.argv.includes('--first-run')
 const packagedArchive = process.argv.includes('--asar')
 if (packagedArchive && !firstRun) throw new Error('--asar requires --first-run')
-const appRoot = packagedArchive ? join(root, 'dist', 'win-unpacked', 'resources', 'app.asar') : root
+const packagedResources = process.platform === 'darwin'
+  ? join(root, 'dist', process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Codex Closure Pet.app', 'Contents', 'Resources')
+  : join(root, 'dist', 'win-unpacked', 'resources')
+const appRoot = packagedArchive ? join(packagedResources, 'app.asar') : root
 app.setAppPath(appRoot)
 let selections = 0
 let invalidSelections = 0
@@ -22,6 +25,7 @@ if (firstRun) {
   Object.defineProperty(process, 'resourcesPath', { value: packagedArchive ? dirname(appRoot) : join(root, 'packaging') })
   app.setLoginItemSettings = () => {}
   dialog.showOpenDialog = async () => {
+    assert.ok(!packagedArchive, 'packaged assets should render without an import prompt')
     assert.equal(BrowserWindow.getAllWindows().length, 0, 'prepare materials before creating the renderer')
     selections++
     return { canceled: false, filePaths: [selections === 1 ? scratch : root] }
@@ -46,10 +50,12 @@ async function until(check, description, ms = 8000) {
 
 async function smoke() {
   const win = await until(() => BrowserWindow.getAllWindows()[0], 'window')
+  // The automated probe may run behind the user's active window.
+  win.webContents.setBackgroundThrottling(false)
   const js = (code) => win.webContents.executeJavaScript(code)
   const inspect = () => js(`(() => {
     const pet = window.__closurePet
-    return pet && { phase: pet.phase, animation: pet.animation, frames: pet.frames,
+    return pet && { phase: pet.phase, animation: pet.animation, frames: pet.frames, activity: pet.activity, feedback: pet.feedback,
       mode: pet.mode, animations: [...pet.animations], trackTime: pet.trackTime, segment: pet.segment }
   })()`)
   const idle = await until(async () => {
@@ -59,7 +65,11 @@ async function smoke() {
   if (process.argv.includes('--canvas')) assert.equal(idle.mode, 'canvas')
   assert.equal(idle.animation, 'Idle')
   assert.equal(idle.animations.length, 9)
-  if (firstRun) {
+  if (packagedArchive) {
+    assert.equal(selections, 0)
+    await assert.rejects(readdir(join(scratch, 'assets')), { code: 'ENOENT' })
+    console.log('Packaged first launch rendered the bundled assets without prompting or copying them')
+  } else if (firstRun) {
     assert.equal(selections, 2)
     assert.equal(invalidSelections, 1)
     const assets = await readdir(join(scratch, 'assets'), { recursive: true, withFileTypes: true })
@@ -100,10 +110,10 @@ async function smoke() {
     try { return JSON.parse(await readFile(join(scratch, 'bridge.json'), 'utf8')) }
     catch { return null }
   }, 'local bridge')
-  const signal = async (kind, tool, session = 'mock-session') => {
+  const signal = async (kind, tool, session = 'mock-session', turn = 'turn', sentAt = Date.now()) => {
     const result = await fetch('http://127.0.0.1:' + port + '/event', {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, session, turn: 'turn', tool, sentAt: Date.now() }),
+      body: JSON.stringify({ kind, session, turn, tool, sentAt }),
     })
     assert.equal(result.status, 204)
   }
@@ -125,8 +135,29 @@ async function smoke() {
     await triggerNotify(fixture)
     await until(async () => (await inspect()).animation === 'Happy', 'actual Codex CLI notify animation')
     console.log('Actual Codex CLI notify -> local bridge -> Happy passed (local mock model)')
-    await confirmPluginDiscovery(fixture)
     await until(async () => (await inspect()).animation === 'Idle', 'Codex completion returns to Idle')
+    const previousHome = process.env.CODEX_HOME
+    process.env.CODEX_HOME = fixture.codexHome
+    try {
+      const thread = await triggerNotify(fixture, false)
+      assert.ok(thread)
+      const { withAppServer, findCodexExecutable } = await import('../build/codex/app-server.js')
+      const code = await findCodexExecutable()
+      const response = await withAppServer(code, scratch, (call) => call('thread/turns/list', {
+        threadId: thread, itemsView: 'notLoaded', limit: 1,
+      }))
+      assert.equal(response.data[0].status, 'completed')
+      const stoppedAt = Date.now()
+      await signal('stop', undefined, thread, response.data[0].id, stoppedAt)
+      await signal('model-start', undefined, thread, response.data[0].id, stoppedAt - 100)
+      await until(async () => (await inspect()).animation === 'Happy', 'read actual turn outcome after a Stop hook')
+      await until(async () => (await inspect()).animation === 'Idle', 'verified outcome returns to Idle')
+      console.log('A simulated Stop hook resolved a real saved Codex turn via the official read API')
+      await confirmPluginDiscovery(fixture)
+    } finally {
+      if (previousHome === undefined) delete process.env.CODEX_HOME
+      else process.env.CODEX_HOME = previousHome
+    }
   }
   assert.ok(clickAt, 'found opaque character position')
   win.show()
@@ -136,47 +167,51 @@ async function smoke() {
     let cursor = initialPointer
     const getCursor = screen.getCursorScreenPoint
     screen.getCursorScreenPoint = () => cursor
-    const mouse = (type, point) => win.webContents.sendInputEvent({
-      type, button: 'left', clickCount: 1, ...point,
-      modifiers: type === 'mouseMove' ? ['leftButtonDown'] : [],
-    })
     const actions = []
-    const record = (_, action) => actions.push(action)
+    const record = (_, action) => actions.push(action.phase)
     ipcMain.on('pet:drag', record)
-    await js(`window.dragEvents = [];
-      for (const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
-        window.addEventListener(type, e => window.dragEvents.push([type,e.clientX,e.clientY,e.screenX,e.screenY,e.buttons,e.pointerId]), true);`)
     try {
-      await pause(150)
-      mouse('mouseDown', clickAt)
-      await pause(150)
+      await js(`document.body.setPointerCapture = () => {};
+        window.dispatchEvent(new PointerEvent('pointerdown', {
+          pointerId: 7, button: 0, buttons: 1, clientX: ${clickAt.x}, clientY: ${clickAt.y}
+        }));`)
+      await until(() => actions.includes('start'), 'pointer down reaches main')
+      const pressedTime = (await inspect()).trackTime
+      await pause(170)
+      assert.notEqual((await inspect()).trackTime, pressedTime, 'a stationary left-button hold keeps animating')
+      await js(`window.dispatchEvent(new PointerEvent('pointercancel', {pointerId: 7}));
+        delete document.body.setPointerCapture;`)
+      await until(() => actions.includes('cancel'), 'renderer releases the pointer')
+
+      // Drive the native window with the trusted preload and a known DIP cursor.
+      // This keeps actual desktop focus/capture outside the deterministic geometry test.
+      await js(`window.closurePet.hit(true); window.closurePet.drag('start', ${JSON.stringify(clickAt)});`)
+      await until(() => actions.filter((action) => action === 'start').length === 2, 'native drag begins')
       const delta = { x: -65, y: -45 }
       cursor = { x: cursor.x + delta.x, y: cursor.y + delta.y }
-      // Electron's sendInputEvent leaves screenX/Y at zero. Supply those coordinates
-      // for the move while retaining the real pointer-down capture and IPC.
-      await js(`window.dispatchEvent(new PointerEvent('pointermove', {
-        pointerId: window.dragEvents[0][6], screenX: ${delta.x}, screenY: ${delta.y}, buttons: 1
-      }))`)
+      await js("window.closurePet.drag('move')")
       await until(() => {
         const bounds = win.getBounds()
         return bounds.x === from.x + delta.x && bounds.y === from.y + delta.y
       }, 'desktop window follows the pointer at the drag anchor')
+
       const held = await inspect()
-      const heldPixels = await js("document.querySelector('canvas').toDataURL()")
-      await pause(420)
-      assert.equal((await inspect()).trackTime, held.trackTime, 'hold the rendered pose while dragging')
-      assert.equal(await js("document.querySelector('canvas').toDataURL()"), heldPixels,
-        'the character frame stays fixed inside the moving window')
-      await signal('completed', undefined, 'during-drag')
-      await pause(230)
-      assert.equal((await inspect()).animation, held.animation, 'hold feedback until release')
-      mouse('mouseUp', clickAt)
-      await until(async () => (await inspect()).animation === 'Happy', 'resume queued feedback after release')
-      await until(async () => (await inspect()).animation === 'Idle', 'idle after drag feedback')
-      await until(() => win.getBounds().x === from.x && win.getBounds().y === from.y, 'snap begins only after release')
-      console.log('Windows drag anchor, held pose, queued feedback and release snap passed')
+      await pause(350)
+      assert.notEqual((await inspect()).trackTime, held.trackTime, 'keep playing the pose during a drag')
+      assert.equal(win.getBounds().x, from.x + delta.x, 'do not snap while the left button remains down')
+      const positions = [win.getPosition()]
+      const recordPosition = () => positions.push(win.getPosition())
+      win.on('move', recordPosition)
+      try {
+        await js("window.closurePet.drag('end')")
+        await until(() => win.getBounds().x === from.x && win.getBounds().y === from.y, 'snap begins only after release')
+      } finally { win.off('move', recordPosition) }
+      assert.ok(positions.every(([x, y], index) => x <= from.x && y <= from.y &&
+        (!index || (x >= positions[index - 1][0] && y >= positions[index - 1][1]))),
+      'snap approaches the edge monotonically without rebound')
+      console.log('Drag anchor, live animation and monotonic release snap passed')
     } catch (error) {
-      console.error({ from, clickAt, cursor, bounds: win.getBounds(), actions, events: await js('window.dragEvents') })
+      console.error({ from, clickAt, cursor, bounds: win.getBounds(), actions, pose: await inspect() })
       throw error
     } finally {
       ipcMain.removeListener('pet:drag', record)

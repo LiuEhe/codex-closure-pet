@@ -442,7 +442,7 @@
     frameAcc = 0
     updateHit()
 
-    if (!drag) advancePose(dt)
+    advancePose(dt)
 
     if (pet.mode === 'canvas') {
       // 2D 降级渲染
@@ -705,7 +705,7 @@
     if (panelIsOpen()) { closePanel(); return }
     drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false }
     document.body.setPointerCapture(event.pointerId)
-    api.drag('start')
+    api.drag('start', { x: event.clientX, y: event.clientY })
   })
 
   window.addEventListener('pointermove', function (event) {
@@ -721,6 +721,7 @@
 
   function cancelDrag() {
     if (!drag) return
+    clearTimeout(drag.captureTimer)
     drag = null
     api.drag('cancel')
     lastHit = false
@@ -737,6 +738,7 @@
   window.addEventListener('pointerup', function (event) {
     if (!drag || event.pointerId !== drag.id) return
     var moved = drag.moved
+    clearTimeout(drag.captureTimer)
     drag = null
     api.drag('end')
     // main 清除 hit 状态后重新同步，避免停在刚松开的角色上时被穿透。
@@ -749,7 +751,12 @@
     resumeAfterDrag()
   })
   window.addEventListener('pointercancel', cancelDrag)
-  window.addEventListener('lostpointercapture', cancelDrag)
+  window.addEventListener('lostpointercapture', function (event) {
+    if (!drag || event.pointerId !== drag.id) return
+    // Windows can deliver capture loss just before the corresponding pointerup.
+    clearTimeout(drag.captureTimer)
+    drag.captureTimer = setTimeout(cancelDrag, 120)
+  })
   window.addEventListener('blur', cancelDrag)
   document.addEventListener('contextmenu', function (event) {
     event.preventDefault()
@@ -1111,12 +1118,11 @@
   var feedbackVisuals = {
     COMPLETED: ['Happy', '这一轮完成啦！', 'coin'],
     INTERRUPTED: ['Sad_Begin', '欸？怎么突然掐断了？', 'turnfail'],
-    ERROR: ['Sad_Begin', '啧，这次出错了博士……', 'turnfail'],
-    STOPPED: [null, 'Codex 暂时停下了']
+    ERROR: ['Sad_Begin', '啧，这次出错了博士……', 'turnfail']
   }
 
   function renderFeedback() {
-    if (!deferredFeedback || latestView.activity !== 'IDLE' || talkLock || layers.overlay || document.hidden) return
+    if (!deferredFeedback || latestView.activity !== 'IDLE' || drag || talkLock || layers.overlay || document.hidden) return
     var feedback = deferredFeedback
     deferredFeedback = null
     if (feedback.expiresAt <= Date.now()) return

@@ -7,13 +7,17 @@ export async function prepareMaterialDirectory(userData: string, log: (message: 
   if (!app.isPackaged) return join(root, 'assets')
 
   const destination = join(userData, 'assets')
+  const bundled = join(process.resourcesPath, 'assets')
   const materials = await readMaterialManifest(join(root, 'assets.sha256'))
-  try {
-    await verifyLocalMaterials(destination, materials)
-    return destination
-  } catch {
-    log('本地素材缺失或校验失败，等待导入')
+  for (const directory of [bundled, destination]) {
+    try {
+      await verifyLocalMaterials(directory, materials)
+      return directory
+    } catch {
+      // Try the next source when this copy is missing or damaged.
+    }
   }
+  log('内置素材和本地素材均缺失或校验失败，等待导入')
 
   while (true) {
     const picked = await dialog.showOpenDialog({

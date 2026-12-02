@@ -7,10 +7,13 @@ import { loadSettings, writeJson } from './settings.js'
 import type { Activity, Feedback, PetView } from '../pet/types.js'
 import { PetStateMachine } from '../pet/state-machine.js'
 import { openBridge } from '../bridge/server.js'
+import type { Event } from '../bridge/events.js'
 import { prepareMaterialDirectory } from './material-setup.js'
+import { createCodexMenu } from './codex-menu.js'
 
 const options = new Set(process.argv.slice(app.isPackaged ? 1 : 2))
-app.setAppUserModelId('io.codexclosurepet.desktop')
+const mac = process.platform === 'darwin'
+if (process.platform === 'win32') app.setAppUserModelId('io.codexclosurepet.desktop')
 const smokeData = !app.isPackaged && process.env.CLOSURE_PET_TEST_DATA
 if (smokeData) app.setPath('userData', resolve(smokeData))
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -22,6 +25,7 @@ else {
 }
 
 async function start() {
+  if (mac) app.setActivationPolicy('accessory')
   const directory = app.getPath('userData')
   mkdirSync(directory, { recursive: true })
   const logPath = join(directory, 'pet.log')
@@ -51,9 +55,8 @@ async function start() {
 
   let snapshot: PetView = { activity: 'IDLE' }
   const machine = new PetStateMachine()
-  const icon = nativeImage.createFromPath(app.isPackaged
-    ? join(process.resourcesPath, 'app-icon.ico')
-    : join(app.getAppPath(), 'packaging', 'app-icon.ico'))
+  const icon = nativeImage.createFromPath(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'packaging'),
+    mac ? 'app-icon.png' : 'app-icon.ico'))
   if (icon.isEmpty()) throw new Error('Cannot load the Closure Pet application icon')
 
   registerResources(materialRoot)
@@ -65,6 +68,11 @@ async function start() {
     snapshot = next
     send('pet:view', next)
   }
+  function ingest(event: Event) {
+    machine.ingest(event)
+    publish()
+  }
+  const codexMenu = createCodexMenu(directory, app.isPackaged ? process.resourcesPath : app.getAppPath(), ingest)
   const stateTimer = setInterval(publish, 150)
   let closing = false
   let closeBridge: (() => void) | undefined
@@ -72,8 +80,8 @@ async function start() {
   async function connectBridge() {
     try {
       closeBridge = await openBridge(join(directory, 'bridge.json'), (event) => {
-        machine.ingest(event)
-        publish()
+        ingest(event)
+        codexMenu.observe(event)
       }, log)
       if (closing) closeBridge()
     } catch {
@@ -105,13 +113,14 @@ async function start() {
     publish()
   }
 
-  const tray = new Tray(icon)
+  const tray = new Tray(mac ? nativeImage.createFromBuffer(icon.resize({ width: 36, height: 36 }).toPNG(), { scaleFactor: 2 }) : icon)
   tray.setToolTip('Codex Closure Pet')
   function show() { if (!win.isDestroyed()) win.showInactive() }
   function configureLogin() {
     if (!app.isPackaged) return
-    try { app.setLoginItemSettings({ name: 'Codex Closure Pet', openAtLogin: settings.autoStart }) }
-    catch { log('更新 Windows 开机启动设置失败') }
+    try { app.setLoginItemSettings(mac ? { openAtLogin: settings.autoStart }
+      : { name: 'Codex Closure Pet', openAtLogin: settings.autoStart }) }
+    catch { log('更新登录时启动设置失败') }
   }
   configureLogin()
   function refreshMenu() {
@@ -119,6 +128,8 @@ async function start() {
       { label: '显示桌宠', click: show },
       { label: '隐藏桌宠', click: () => win.hide() },
       { label: '桌宠设置', click: () => { win.show(); send('pet:open-settings') } },
+      { type: 'separator' },
+      ...codexMenu.entries,
       { type: 'separator' },
       { label: '始终置顶', type: 'checkbox', checked: settings.alwaysOnTop, click: (item) => {
         settings.alwaysOnTop = item.checked
@@ -147,12 +158,14 @@ async function start() {
   refreshMenu()
   tray.on('double-click', show)
   app.on('second-instance', show)
+  if (mac) app.on('activate', show)
   app.on('window-all-closed', () => app.quit())
   app.once('will-quit', () => {
     closing = true
     clearInterval(stateTimer)
     clearTimeout(demoTimer)
     clearTimeout(retry)
+    codexMenu.close()
     closeBridge?.()
     if (saveTimer) flush()
     tray.destroy()
