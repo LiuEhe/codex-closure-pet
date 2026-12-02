@@ -37,6 +37,10 @@ if (firstRun) {
   }
 }
 await import(pathToFileURL(join(appRoot, 'build', 'main', 'index.js')).href)
+process.once('uncaughtException', (error) => {
+  console.error(error)
+  app.exit(1)
+})
 
 async function until(check, description, ms = 8000) {
   const end = Date.now() + ms
@@ -210,6 +214,33 @@ async function smoke() {
         (!index || (x >= positions[index - 1][0] && y >= positions[index - 1][1]))),
       'snap approaches the edge monotonically without rebound')
       console.log('Drag anchor, live animation and monotonic release snap passed')
+
+      if (process.platform === 'win32') {
+        const getDisplay = screen.getDisplayNearestPoint
+        const display = getDisplay(from)
+        // A shorter work area makes the snap clamp to y = 0, passing through (-0.5, 0).
+        screen.getDisplayNearestPoint = () => ({ ...display, workArea: { ...display.workArea, y: 0, height: 700 } })
+        try {
+          await js(`window.closurePet.hit(true); window.closurePet.drag('start', ${JSON.stringify(clickAt)});`)
+          await until(() => actions.filter((action) => action === 'start').length === 3, 'drag near the top of the screen begins')
+          cursor = { x: initialPointer.x, y: clickAt.y - 1 }
+          await js("window.closurePet.drag('move')")
+          await until(() => win.getBounds().y === -1, 'window moves just above the screen origin')
+          await js("window.closurePet.drag('end')")
+          await until(() => win.getBounds().y === 0, 'snap reaches the screen origin')
+          await until(async () => {
+            const settings = JSON.parse(await readFile(join(scratch, 'settings.json'), 'utf8').catch((error) => {
+              if (error.code !== 'ENOENT') throw error
+              return '{}'
+            }))
+            return settings.position?.y === 0
+          }, 'snap at the screen origin is persisted')
+          console.log('Windows snap across negative zero passed')
+        } finally {
+          screen.getDisplayNearestPoint = getDisplay
+          win.setBounds(from)
+        }
+      }
     } catch (error) {
       console.error({ from, clickAt, cursor, bounds: win.getBounds(), actions, pose: await inspect() })
       throw error

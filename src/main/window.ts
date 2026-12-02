@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent, NativeImage, Rectangle } from 'electron'
 import { fileURLToPath } from 'node:url'
-import { isRecord, parseAppearance, parsePoint } from './settings.js'
+import { isRecord, parseAppearance, parsePoint, roundCoordinate } from './settings.js'
 import type { Point, Settings } from './settings.js'
 import type { PetView } from '../pet/types.js'
 import { page } from './resources.js'
@@ -118,8 +118,8 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     snapTimer = setInterval(() => {
       const fraction = Math.min(1, (Date.now() - started) / 220)
       const progress = 1 - (1 - fraction) ** 3
-      win.setPosition(Math.round(from.x + (goal.x - from.x) * progress),
-        Math.round(from.y + (goal.y - from.y) * progress))
+      win.setPosition(roundCoordinate(from.x + (goal.x - from.x) * progress),
+        roundCoordinate(from.y + (goal.y - from.y) * progress))
       if (fraction < 1) return
       stopSnap()
       settle()
@@ -147,7 +147,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     const current = win.getBounds()
     // Keep the sprite at the bottom center of its window as the size changes.
     const size = dimensions(screen.getDisplayMatching(current).workArea)
-    win.setBounds(fit({ x: Math.round(current.x + (current.width - size.width) / 2),
+    win.setBounds(fit({ x: roundCoordinate(current.x + (current.width - size.width) / 2),
       y: current.y + current.height - size.height }))
     refreshBounds()
     remember()

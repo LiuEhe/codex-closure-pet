@@ -11,6 +11,12 @@ export interface PetAppearance {
 }
 
 export interface Point { x: number; y: number }
+
+export function roundCoordinate(value: number): number {
+  // Math.round can return -0, which Electron's native coordinate APIs reject.
+  return Math.round(value) + 0
+}
+
 export interface Settings {
   appearance: PetAppearance
   position?: Point
@@ -41,7 +47,7 @@ export function parseAppearance(value: unknown): PetAppearance | undefined {
 
 export function parsePoint(value: unknown): Point | undefined {
   if (!isRecord(value) || !within(value.x, -100000, 100000) || !within(value.y, -100000, 100000)) return
-  return { x: Math.round(value.x), y: Math.round(value.y) }
+  return { x: roundCoordinate(value.x), y: roundCoordinate(value.y) }
 }
 
 export function loadSettings(file: string, log: (message: string) => void): Settings {
