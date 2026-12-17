@@ -124,6 +124,7 @@
     host.style.left = pet.pos.x + 'px'
     host.style.top = pet.pos.y + 'px'
     if (bubbleShown) refreshBubble()
+    drawTimer()
   }
 
   function setFlipped(next) {
@@ -139,6 +140,8 @@
 
   function hideBubble() {
     bubbleShown = false
+    clearTimeout(bubbleHideTimer)
+    drawTimer()
     if (bubbleEl) {
       try {
         bubbleEl.getAnimations().forEach(function (a) { a.cancel() })
@@ -341,6 +344,7 @@
       complete: function (trackEntry) {
         if (trackEntry && trackEntry.animation && trackEntry.animation.name !== name) return
         if (layers.overlay !== name) return
+        noticeAnimation = false
         layers.overlay = null
         syncAnimation(true)
       },
@@ -351,6 +355,7 @@
 
   function endSegment() {
     pet.segment = null
+    noticeAnimation = false
     if (layers.overlay === 'Interact') layers.overlay = null
     syncAnimation(true)
   }
@@ -787,6 +792,52 @@
     document.body.appendChild(bubbleEl)
   }
 
+  var badge = null
+  var timerView = null
+  var noticeAnimation = false
+  var bubbleOwner = ''
+  function drawTimer() {
+    if (!pet.pos) return
+    if (!timerView || !timerView.preferences.badge || timerView.phase === 'idle' || bubbleShown) {
+      if (badge) badge.hidden = true
+      return
+    }
+    ensureFont()
+    if (!badge) {
+      badge = document.createElement('div')
+      badge.id = 'closure-timer'
+      badge.style.cssText = 'position:fixed;pointer-events:none;left:50%;transform:translateX(-50%);' +
+        'white-space:nowrap;z-index:2147481999;border-radius:7px;border:1px solid currentColor;' +
+        'background:#1d1f2af5;box-shadow:0 2px 5px #09091855;padding:5px 10px;font-family:' + BUBBLE_FONT
+      document.body.appendChild(badge)
+    }
+    badge.hidden = false
+    badge.style.fontSize = Math.round(14 + 3 * settings.size) + 'px'
+    badge.style.color = !timerView.running ? '#c0c2ce' : timerView.phase === 'focus' ? '#b1b4ff' : '#85ebc4'
+    badge.textContent = (timerView.running ? timerView.label : '暂停') + '  ' + timerView.time
+    badge.style.top = Math.max(5, pet.pos.y - badge.offsetHeight - 5) + 'px'
+  }
+
+  function onNotice(n) {
+    var busy = latestView.activity === 'WAITING_APPROVAL' || deferredFeedback ||
+      (bubbleShown && (bubbleOwner === 'codex' || bubbleOwner === 'notice')) ||
+      (layers.overlay && layers.overlay !== 'Interact' && !noticeAnimation)
+    if (busy || phase !== 'running' || document.hidden || !settings.bubble) {
+      api.acknowledge(n.id, false)
+      return
+    }
+    cancelMotion()
+    if (!layers.overlay && latestView.activity === 'IDLE' && !drag) {
+      if (n.happy) playOverlay('Happy')
+      else playSegment(true)
+      if (pet.segment) pet.segment.autonomous = false
+      noticeAnimation = true
+    }
+    showBubble(n.text, 6000, 'notice')
+    playSound(n.happy ? 'coin' : 'click')
+    api.acknowledge(n.id, true)
+  }
+
   var BUBBLE_MAX_W = 330 // 单行最大宽度（CSS px），超出按字符折行
 
   function measureText(text) {
@@ -856,7 +907,7 @@
     for (var li = 0; li < lines.length; li++) {
       var segments = String(lines[li]).split(/\r?\n/)
       for (var si = 0; si < segments.length; si++) {
-        var parts = wrapText(segments[si], BUBBLE_MAX_W)
+        var parts = wrapText(segments[si], Math.min(window.innerWidth - 52, BUBBLE_MAX_W))
         for (var pi = 0; pi < parts.length; pi++) wrapped.push(parts[pi])
       }
     }
@@ -908,8 +959,9 @@
     var left = Math.round(centerX - bubbleW * ratio)
     left = Math.min(Math.max(8, left), Math.max(8, window.innerWidth - bubbleW - 8))
     var top = Math.round(pet.pos.y - bubbleH - 2)
-    var below = top < 8
-    if (below) top = Math.round(pet.pos.y + s.h + 2)
+    // The pet sits at the bottom of its window. Keep longer reminders on-screen.
+    var below = false
+    top = Math.max(5, top)
     bubbleEl.style.left = left + 'px'
     bubbleEl.style.top = top + 'px'
     // 弹出动画的轴心：在桌宠上方时用底边，翻到下方时用顶边
@@ -927,6 +979,12 @@
     ensureFont()
     ensureBubble()
     var lines = bubbleLines()
+    var compact = bubbleOwner === 'notice' || lines[0].length > 12
+    BUBBLE_SIZE = compact ? (lines[0].length > 32 ? 14 : 18) : 24
+    BUBBLE_LINE = BUBBLE_SIZE + 4
+    BUBBLE_PAD = compact ? 7 : 12
+    bubbleTextEl.style.fontSize = BUBBLE_SIZE + 'px'
+    bubbleTextEl.style.lineHeight = BUBBLE_LINE + 'px'
     // 1) 先按占位尾巴量出尺寸；2) 用真实尺寸判定上下/左右；3) 用正确尾巴重画再落位
     renderBubble(lines, 0, false)
     var pos = placeBubble()
@@ -962,8 +1020,9 @@
     bubbleEl.style.opacity = '0'
   }
 
-  function showBubble(eventText, eventMs) {
-    if (!settings.bubble) return
+  function showBubble(eventText, eventMs, owner) {
+    if (!settings.bubble || (!eventText && bubbleShown && bubbleOwner === 'notice')) return
+    bubbleOwner = owner || 'info'
     ensureFont()
     var wasVisible = bubbleShown
     if (eventText) {
@@ -975,6 +1034,7 @@
     }
     refreshBubble()
     bubbleShown = true
+    drawTimer()
     // 新内容才重新"弹"一次；只是刷新数字时不打断动画
     if (!wasVisible || eventText) popBubbleIn()
     else bubbleEl.style.opacity = '1'
@@ -986,6 +1046,7 @@
       : BUBBLE_HIDE_MS
     bubbleHideTimer = setTimeout(function () {
       bubbleShown = false
+      drawTimer()
       popBubbleOut()
     }, hideIn)
   }
@@ -1009,13 +1070,20 @@
     if (!visual) return
     lastFeedback = feedback.sequence
     if (visual[0]) playOverlay(visual[0])
-    showBubble(visual[1], 2600)
+    showBubble(visual[1], 2600, 'codex')
     if (visual[2]) playSound(visual[2])
   }
 
   function applyView(view) {
     latestView = view
-    if (view.activity !== 'IDLE' || view.feedback) cancelMotion()
+    if (view.activity !== 'IDLE' || view.feedback) {
+      cancelMotion()
+      if (noticeAnimation) {
+        noticeAnimation = false
+        layers.overlay = null
+        pet.segment = null
+      }
+    }
     if (phase !== 'running' || drag) return
     var prior = displayedActivity
     displayedActivity = view.activity
@@ -1023,7 +1091,7 @@
       : view.activity === 'WAITING_APPROVAL' ? 'Special_A'
       : view.activity === 'THINKING' || view.activity === 'WORKING' ? 'Special_B' : null
     deferredFeedback = view.feedback?.sequence > lastFeedback ? view.feedback : null
-    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(activityLabels.WAITING_APPROVAL)
+    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(activityLabels.WAITING_APPROVAL, 3600, 'codex')
     renderFeedback()
     syncAnimation(false)
   }
@@ -1061,6 +1129,9 @@
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
       api.onPointer(function (point) { pointer = point; updateHit() })
       api.onMirror(function (left) { displayLeft = left; resolveFlip() })
+      api.onTimer(function (timer) { timerView = timer; drawTimer() })
+      api.onNotice(onNotice)
+      api.onNoticeSound(function (happy) { playSound(happy ? 'coin' : 'click') })
       api.onCancelMotion(cancelMotion)
       api.onPanel(function (open) { panelOpen = open; cancelMotion() })
       api.onAppearance(function (value) {
@@ -1077,6 +1148,7 @@
       Object.assign(settings, initial.appearance)
       displayLeft = initial.left
       latestView = initial.view
+      timerView = initial.timer
       api.onView(applyView)
 
       var forceCanvas = new URLSearchParams(location.search).get('canvas') === '1'

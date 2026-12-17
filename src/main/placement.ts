@@ -14,13 +14,13 @@ export function walkDistance(area: Rectangle, pet: Rectangle, homeX: number, siz
 
 // Place the settings surface above the sprite, then beside it, then below.
 // On tiny screens reduce its scrollable height to the larger free region.
-export function panelBounds(area: Rectangle, pet: Rectangle, size: number): Rectangle {
-  const width = Math.min(296, area.width)
-  let height = Math.min(510, area.height)
+export function panelBounds(area: Rectangle, pet: Rectangle, size: number, requestedHeight = 556): Rectangle {
+  const width = Math.min(324, area.width)
+  let height = Math.min(requestedHeight, area.height)
   const center = pet.x + pet.width / 2
   const half = Math.min(pet.width / 2, 150 * size)
   const bottom = pet.y + pet.height
-  const top = Math.max(pet.y, bottom - 12 - Math.ceil(253 * size))
+  const top = Math.max(pet.y, bottom - 56 - Math.ceil(253 * size))
   const right = area.x + area.width
   const end = area.y + area.height
   const x = Math.max(area.x, Math.min(right - width, Math.round(center - width / 2)))
@@ -30,6 +30,7 @@ export function panelBounds(area: Rectangle, pet: Rectangle, size: number): Rect
   if (edge + width <= right) return { x: edge, y, width, height }
   const start = Math.round(center - half - 4 - width)
   if (start >= area.x) return { x: start, y, width, height }
+  if (end - bottom >= height) return { x, y: bottom, width, height }
   const above = top - area.y >= end - bottom
   height = Math.min(height, Math.max(120, above ? top - area.y : end - bottom))
   return { x, y: above ? Math.max(area.y, top - height) : Math.min(end - height, bottom), width, height }

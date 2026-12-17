@@ -10,6 +10,7 @@ import { openBridge } from '../bridge/server.js'
 import type { Event } from '../bridge/events.js'
 import { prepareMaterialDirectory } from './material-setup.js'
 import { quotaAlerts } from '../codex/quota.js'
+import { startReminders, type TimerView } from './reminders.js'
 import { createCodexMenu } from './codex-menu.js'
 
 const options = new Set(process.argv.slice(app.isPackaged ? 1 : 2))
@@ -74,7 +75,7 @@ async function start() {
     publish()
   }
   const codexMenu = createCodexMenu(directory, app.isPackaged ? process.resourcesPath : app.getAppPath(), ingest,
-    desktop.openSettings, state => {
+    () => desktop.openSettings(), state => {
       desktop.panelSend('panel:quota', state)
       if (!state.quota || state.loading || !settings.appearance.quotaAlerts || !settings.appearance.bubble) return
       const history = settings.alerts ??= {}
@@ -134,11 +135,34 @@ async function start() {
     catch { log('更新登录时启动设置失败') }
   }
   configureLogin()
+  let menu: Menu
+  let timing: TimerView
+  function updateTimer(next: TimerView) {
+    const changed = !timing || timing.phase !== next.phase || timing.running !== next.running
+    timing = next
+    if (changed) refreshMenu()
+    const label = next.phase === 'idle' ? '番茄钟' :
+      '番茄钟 · ' + next.label + (next.running ? ' ' : ' · 暂停 ') + next.time
+    const item = menu.getMenuItemById('timer')
+    if (item) item.label = label
+    tray.setToolTip(next.phase === 'idle' ? 'Codex Closure Pet' : '可露希尔 · ' + label)
+  }
+  const reminders = startReminders(directory, desktop, settings, updateTimer, log)
+  desktop.attachReminders(reminders)
   function refreshMenu() {
-    tray.setContextMenu(Menu.buildFromTemplate([
+    const active = timing.phase !== 'idle'
+    const action = !active ? 'start' : timing.running ? 'pause' : 'resume'
+    const stop = timing.phase === 'focus' ? 'stop' : 'skip'
+    menu = Menu.buildFromTemplate([
       { label: '显示桌宠', click: show },
       { label: '隐藏桌宠', click: () => win.hide() },
-      { label: '桌宠设置', click: desktop.openSettings },
+      { label: '桌宠设置', click: () => desktop.openSettings() },
+      { label: '提醒管理', click: () => desktop.openSettings('reminders') },
+      { id: 'timer', label: '番茄钟', click: () => desktop.openSettings('timer') },
+      { label: !active ? '开始专注' : timing.running ? '暂停计时' : '继续计时',
+        click: () => { reminders.command({ action }) } },
+      ...(active ? [{ label: stop === 'stop' ? '结束专注' : '跳过休息',
+        click: () => { reminders.command({ action: stop }) } }] : []),
       { type: 'separator' },
       ...codexMenu.entries,
       { type: 'separator' },
@@ -164,9 +188,10 @@ async function start() {
       ] }] : []),
       { type: 'separator' },
       { label: '退出桌宠', click: () => app.quit() },
-    ]))
+    ])
+    tray.setContextMenu(menu)
   }
-  refreshMenu()
+  updateTimer(reminders.snapshot().pomodoro)
   tray.on('double-click', show)
   app.on('second-instance', show)
   if (mac) app.on('activate', show)
@@ -177,6 +202,7 @@ async function start() {
     clearTimeout(firstQuota)
     clearTimeout(demoTimer)
     clearTimeout(retry)
+    reminders.close()
     codexMenu.close()
     closeBridge?.()
     if (saveTimer) flush()

@@ -5,11 +5,16 @@ import { isRecord, parseAppearance, parsePoint, roundCoordinate } from './settin
 import type { Point, Settings } from './settings.js'
 import type { PetView } from '../pet/types.js'
 import { panelBounds, walkDistance } from './placement.js'
+import type { startReminders } from './reminders.js'
 import { page, settingsPage } from './resources.js'
 
 export function createPetWindow(settings: Settings, save: () => void, view: () => PetView,
     log: (message: string) => void, forceCanvas: boolean, icon: NativeImage,
     refreshQuota: () => void) {
+  type Tab = 'pet' | 'reminders' | 'timer'
+  let tab: Tab = 'pet'
+  let panelHeight = 556
+  let reminders: ReturnType<typeof startReminders> | undefined
   function dimensions(area: Rectangle) {
     const spriteWidth = Math.round(300 * settings.appearance.size)
     return {
@@ -76,13 +81,14 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   function placePanel() {
     if (!panel || panel.isDestroyed()) return
     const bounds = win.getBounds()
-    panel.setBounds(panelBounds(screen.getDisplayMatching(bounds).workArea, bounds, settings.appearance.size))
+    panel.setBounds(panelBounds(screen.getDisplayMatching(bounds).workArea, bounds, settings.appearance.size, panelHeight))
   }
 
-  function openSettings() {
+  function openSettings(target: Tab = 'pet') {
+    tab = target
     if (win.isDestroyed()) return
     win.showInactive()
-    if (panel) { panel.focus(); refreshQuota(); return }
+    if (panel) { panel.focus(); panelSend('panel:tab', tab); if (tab === 'pet') refreshQuota(); return }
     walk = undefined
     send('pet:panel', true)
     const popup = new BrowserWindow({
@@ -235,7 +241,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (!trusted(event)) throw new Error('Invalid renderer')
     ready = true
     previousPointer = null
-    return { appearance: settings.appearance, left: leftSide(), view: view() }
+    return { appearance: settings.appearance, left: leftSide(), view: view(), timer: reminders?.snapshot().pomodoro }
   })
   listen('pet:hit', (value) => {
     if (typeof value !== 'boolean' || !win.isVisible()) return
@@ -262,10 +268,24 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (cachedBounds.x !== x) { win.setBounds({ ...walk.from, x }); refreshBounds() }
     if (progress === 1) { walk = undefined; send('pet:mirror', leftSide()) }
   })
-  listen('pet:open-settings', openSettings)
+  listen('pet:open-settings', () => openSettings())
+  listen('pet:notice-ack', input => {
+    if (isRecord(input) && typeof input.id === 'string' && typeof input.shown === 'boolean') {
+      reminders?.acknowledge(input.id, input.shown)
+    }
+  })
+  listen('panel:height', value => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) return
+    const h = Math.min(690, Math.max(200, value))
+    if (panelHeight !== h) { panelHeight = h; placePanel() }
+  })
+  ipcMain.handle('panel:command', (event, input) => {
+    if (!trustedPanel(event)) throw new Error('Invalid renderer')
+    return reminders?.command(input)
+  })
   ipcMain.handle('panel:initialize', event => {
     if (!trustedPanel(event)) throw new Error('Invalid renderer')
-    return settings.appearance
+    return { appearance: settings.appearance, tab, timers: reminders?.snapshot() }
   })
   listen('panel:close', () => panel?.close())
   listen('panel:refresh', refreshQuota)
@@ -350,10 +370,11 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     stopSnap()
     screen.removeListener('display-removed', reflow)
     screen.removeListener('display-metrics-changed', reflow)
-    for (const key of ['pet:initialize', 'pet:walk', 'panel:initialize']) ipcMain.removeHandler(key)
+    for (const key of ['pet:initialize', 'pet:walk', 'panel:initialize', 'panel:command']) ipcMain.removeHandler(key)
     for (const [channel, listener] of listeners) ipcMain.removeListener(channel, listener)
   })
 
   load()
-  return { win, send, openSettings, panelSend }
+  function attachReminders(service: NonNullable<typeof reminders>) { reminders = service }
+  return { win, send, openSettings, panelSend, attachReminders }
 }

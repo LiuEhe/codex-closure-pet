@@ -137,7 +137,7 @@ export function createCodexMenu(directory: string, resources: string, ingestOutc
 
   const entries: MenuItemConstructorOptions[] = [
     { label: '连接 Codex…', click: () => void connect() },
-    { label: '查看 Codex 额度…', click: openSettings },
+    { label: '查看 Codex 额度…', click: () => openSettings() },
   ]
   return { entries, observe, refresh, close() {
     clearInterval(poll)
