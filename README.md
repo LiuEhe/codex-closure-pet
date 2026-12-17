@@ -1,59 +1,243 @@
-# Codex Closure Pet
+# 可露希尔桌宠 · Codex Closure Pet
 
-支持 Windows 10/11 x64 和 macOS 13+ 的桌宠。可露希尔在独立透明窗口中运行，未连接 Codex 时播放原版待机动画。已启用并信任 Hooks 的本地 Codex 会话可以驱动思考、工具执行、审批提醒和中断反馈。
+**v1.2.1** · Windows 10/11 x64 · macOS 13+
 
-## v1.2.0 提醒与番茄钟
+可露希尔在透明窗口中运行，支持自主行走、定时提醒、喝水提醒和番茄钟。这些功能均可离线使用。连接本机 Codex 后，可通过角色动作和气泡查看任务进度、审批请求和执行结果。
 
-右键可露希尔，默认显示「桌宠」页，原有外观、动作和 Codex 额度设置都在这里。切换到「提醒」或「番茄钟」即可使用本地计时功能，也可以从托盘直接进入。无需连接 Codex，从 v1.1.0 升级无需重新安装插件。
+**使用指南**　[安装与操作](#安装与操作) · [提醒](#提醒) · [番茄钟](#番茄钟) · [Codex 联动](#codex-联动) · [额度查询](#额度查询) · [状态与动画截图](#状态与动画截图) · [备份与卸载](#备份与卸载)
 
-- **定时提醒**　在「提醒」页点「＋ 新增」，输入最多 80 个字符，选择倒计时、指定日期时间、每天或指定星期，保存后按下次触发时间排序。可编辑、停用或删除。一次性提醒触发后显示「已完成」。重新启用倒计时会从设定分钟数重新开始。
-- **喝水提醒**　默认关闭。开启后每天 09:00 至 18:00 每 60 分钟提醒一次，首次 10:00，最后一次 18:00。可更改间隔、当日时段和星期，点「保存喝水设置」生效。睡眠和退出期间错过的喝水提醒会跳过。
-- **番茄钟**　点「开始专注」开始 25 分钟专注，结束后自动短休 5 分钟，每 4 轮改为长休 15 分钟。可暂停、继续、提前结束或跳过休息。休息后手动开始下一轮。时长可设为 1 至 180 分钟，长休间隔可设为 1 至 12 轮，修改后从下一阶段起生效。提前结束仅累计实际专注时间，不增加轮数。今日统计按本机时间在零点清零。
-- **桌面倒计时**　默认开启，专注时紫蓝色，休息时绿色，暂停时灰色。气泡出现时倒计时会暂时隐藏。可在「番茄钟」页关闭显示，也可以在托盘查看剩余时间并控制计时。
+**开发与维护**　[开发启动](#开发启动) · [插件与事件](#插件与事件) · [素材授权](#素材授权)
 
-关闭面板、隐藏桌宠或 Codex 工作时计时继续。电脑睡眠或正常退出桌宠会暂停番茄钟，回来后点「继续」。桌宠完全退出时无法发送通知，唤醒或重启后会补发错过的定时提醒，每条重复日程只补一次。
+## 安装与操作
 
-提醒气泡约显示 6 秒，多条依次展示。Codex 工作时保留工作动画。审批和任务结果优先，额度提醒在计时提醒后展示。隐藏桌宠、关闭气泡或审批和任务结果占用气泡时改用系统通知。系统通知不受支持或投递失败时，可在「提醒」页查看未读记录。操作系统的勿扰模式可能静默处理已投递的通知。
+Windows 的桌宠图标位于系统托盘，macOS 的桌宠图标位于顶部菜单栏，以下统称「托盘」。升级前请从托盘退出旧版。升级后会保留外观、手动位置和提醒数据。
 
-## 安装与旧版升级
+| 平台 | 安装方法 |
+|---|---|
+| Windows | 运行 `Codex-Closure-Pet-1.2.1-x64-Setup.exe`。默认构建未签名，请确认文件来源。 |
+| macOS | 打开与芯片架构匹配的 DMG，将应用拖入「应用程序」。本地构建采用临时签名，未经 Apple 公证。 |
 
-- Windows 下先退出旧桌宠，运行 `dist/Codex-Closure-Pet-1.2.0-x64-Setup.exe`。旧设置和手动位置会保留。右键角色可以分别关闭自主行走、自主互动和额度提醒。
-- 如需从早于 1.1.0 的插件升级，在新桌宠托盘中再次选择「连接 Codex」，确认后重启 Codex，进入「设置 → Hooks」复核并信任桌宠钩子，再开新对话。插件 1.1.0 增加了回复存在标记，旧插件仍可用原有状态动画。
-- 空闲时每隔 60～180 秒随机走几步或安静地播放一段互动。左右范围为上次手动位置两侧各 120 个逻辑像素乘以角色缩放比例，受当前屏幕工作区限制。手动拖拽和重置位置会更新中心，自动移动不会。鼠标靠近、开始拖动、打开设置、隐藏或收到 Codex 活动时取消自主动作。
-- 行走通过 Spine 运行时对双脚 IK、髋部、躯干和手臂进行逐帧偏移。原始素材及运行库继续按 SHA-256 校验。
+**右键单击角色**，打开「桌宠」「提醒」「番茄钟」三个标签页。托盘菜单提供显示、隐藏、置顶、开机启动、退出及各功能的快捷入口。
+
+| 操作 | 功能 |
+|---|---|
+| 左键单击角色 | 随机播放互动动画。气泡开启时显示当前状态。 |
+| 按住角色拖动 | 移动桌宠，靠近屏幕边缘松开时自动吸附。透明区域支持鼠标穿透。 |
+| 右键 → 桌宠 | 设置镜像、大小（60%～200%）、透明度（30%～100%）、气泡和音效。 |
+| 托盘 → 显示桌宠 | 恢复已隐藏的角色。 |
+| 托盘 → 桌宠设置 → 重置位置 | 将角色移回主屏幕右下角。 |
+
+### 自主活动
+
+「自主行走」和「自主互动」默认开启，可分别关闭。空闲时，桌宠每隔 **60～180 秒**随机选择一项已启用的动作。自主互动不播放点击音效。
+
+- **活动范围**　以最后一次手动放置的位置为中心，大小为 100% 时左右各不超过 120 个逻辑像素。范围随角色大小缩放，并受屏幕工作区限制。自动移动不会改写保存的位置。
+- **暂停条件**　鼠标靠近、拖动角色、打开设置、隐藏桌宠、显示计时提醒或 Codex 开始工作时，自主活动暂停。
+
+## 提醒
+
+进入「提醒」页，或从托盘选择「提醒管理」。
+
+1. **定时提醒**　选择「＋ 新增」，输入提醒内容（最多 80 个字符），选择倒计时、指定日期时间、每天或指定星期，设置时间后选择「保存提醒」。
+2. **管理提醒**　列表按下次触发时间排序。可单独启停、编辑或删除。一次性提醒触发后标为「已完成」。重新启用倒计时将从设定时长重新计时。
+3. **喝水提醒**　默认关闭。开启后可设置间隔、时段和星期，修改后选择「保存喝水设置」。默认每天 09:00～18:00，每 60 分钟一次，首次为 10:00，末次为 18:00。
+
+| 指定星期重复 | 提醒列表与喝水设置 |
+|:---:|:---:|
+| ![周一至周五上午九点触发](docs/images/edit-reminder.png) | ![提醒列表及喝水时段](docs/images/reminders.png) |
+
+计时提醒以气泡依次显示，每条约 6 秒。Codex 工作时保留工作动画。审批与任务结果优先于计时提醒，额度提醒排在计时提醒之后。
+
+当角色隐藏、气泡关闭，或气泡已用于显示审批提示或任务结果时，桌宠改用系统通知。若通知不可用或发送失败，可在「提醒」页查看未读记录。系统勿扰模式可能静默处理已送达的通知。
+
+## 番茄钟
+
+在「番茄钟」页或托盘选择「开始专注」。默认专注 **25 分钟**，随后自动短休 **5 分钟**，每完成 **4 轮**改为长休 **15 分钟**。休息结束后手动开始下一轮。
+
+| 专注中 | 短休中 |
+|:---:|:---:|
+| ![暂停与结束专注](docs/images/pomodoro.png) | ![完成一轮后的统计与跳过休息按钮](docs/images/short-break.png) |
+
+- **计时控制**　可暂停、继续、提前结束专注或跳过休息。提前结束只累计实际专注时间，不计完成轮次。今日统计在本地时间零点清零。
+- **计时设置**　各阶段时长可设为 1～180 分钟，长休间隔可设为 1～12 轮。选择「保存计时设置」后，从下一阶段生效。
+- **桌面倒计时**　默认开启，可单独关闭。紫蓝色表示专注，绿色表示休息，灰色表示暂停。气泡出现时倒计时暂时隐藏，剩余时间仍可在托盘查看。
+
+### 后台计时与恢复
+
+完全退出桌宠后，系统不会继续发送桌宠通知。如需保留提醒，请使用「隐藏桌宠」。
+
+| 使用场景 | 定时提醒 | 喝水提醒 | 番茄钟 |
+|---|---|---|---|
+| 关闭面板或 Codex 工作 | 正常提醒 | 正常提醒 | 继续计时 |
+| 隐藏桌宠 | 系统通知 | 系统通知 | 继续计时 |
+| 电脑睡眠或正常退出桌宠 | 恢复后每条日程最多补发一次 | 不补发 | 自动暂停，恢复后手动继续 |
+
+## Codex 联动
+
+仅查询额度时，使用 ChatGPT 账号登录本机 Codex 即可。显示任务动画和审批提示还需安装插件，并在 Codex 中信任 Hooks。桌宠钩子不转发对话正文。
+
+### 新电脑首次连接
+
+安装包内置本地插件 `codex-closure-pet` v1.1.0，无需另行下载。首次安装或更新旧版插件时，请按以下步骤操作。已安装并信任该版本插件的电脑可直接升级桌宠。
+
+1. 安装并登录 Codex Desktop，安装 Node.js。运行 `node --version` 确认可用。
+2. 在**系统托盘**打开桌宠菜单，选择「连接 Codex…」→「安装插件」。桌宠会先备份现有 Codex 配置。
+3. 重启 Codex Desktop，进入「设置 → Hooks」，审阅并信任 `codex-closure-pet` 的钩子。CLI 用户可使用 `/hooks`。
+4. 新建本地会话，执行一项需要调用工具的任务，观察桌宠状态。出现审批提示时，返回 Codex 处理。
+
+<details>
+<summary>连接故障排查</summary>
+
+| 现象 | 处理方法 |
+|---|---|
+| 找不到「连接 Codex…」 | 在系统托盘中打开桌宠图标菜单。Windows 可先展开任务栏隐藏图标。 |
+| 桌宠找不到 Codex | 确认本机已安装 Codex Desktop。Windows 也可将 `codex.exe` 所在目录加入 PATH 后重启桌宠。 |
+| 找不到 Node.js | 将 Node.js 安装目录加入 PATH，重启桌宠和 Codex。macOS 会额外检查 Homebrew 的常见安装位置。 |
+| 已显示额度，任务动画未触发 | 检查 Hooks 信任状态，重启 Codex 后新建本地会话。客户端版本、远程执行环境和管理员策略均可能影响事件投递。 |
+
+macOS 若仅在终端中可运行 `node`，请退出桌宠，在该终端执行以下命令后重新连接。桌宠会将找到的 Node.js 路径写入本地插件。
+
+```sh
+"/Applications/Codex Closure Pet.app/Contents/MacOS/Codex Closure Pet"
+```
+
+</details>
+
+### 额度查询
+
+右键打开「桌宠」页，或从托盘选择「查看 Codex 额度…」。
+
+| 桌宠设置与额度 | 低额度提醒 |
+|:---:|:---:|
+| ![5 小时与周限额、重置时间、积分及重置卡](docs/images/panel-preview.png) | ![5 小时额度剩余 20% 的气泡提示](docs/images/quota-alert.png) |
+
+- 进度条显示 5 小时和周限额的**剩余比例**。下方列出重置时间、积分及重置卡数量。「—」表示数据缺失。桌宠不会使用重置卡。
+- 启动后、打开面板时、任务结束后及每隔 5 分钟自动刷新。选择「↻」可手动刷新。短时间内的重复请求会合并。
+- 同时开启「气泡」和「额度提醒」后，两个周期分别在剩余 20%、10% 和用尽时各提醒一次。一次跨过多档时只提示最紧急的一档。额度恢复或周期变更后重新计数。
+
+## 状态与动画截图
+
+以下截图取自 Windows 版桌宠，展示各动画的代表帧。Codex 事件、计时和额度为演示数据。
+
+### 运行状态
+
+| 待机 | 思考 | 执行工具 | 回答 |
+|:---:|:---:|:---:|:---:|
+| ![待机 Idle](docs/images/idle.png) | ![思考 Special_B](docs/images/think.png) | ![使用工具 Special_B](docs/images/work.png) | ![说话 Talk](docs/images/talk.png) |
+
+| 等待审批 | 任务完成 | 任务中断 | 任务失败 |
+|:---:|:---:|:---:|:---:|
+| ![举手等待审批 Special_A](docs/images/approval.png) | ![跳跃庆祝 Happy](docs/images/completed.png) | ![中断反馈 Sad_Begin](docs/images/interrupted.png) | ![错误反馈 Sad_Begin](docs/images/error.png) |
+
+思考和执行工具共用点头动画。中断与失败共用失落动画，气泡文字不同。收到实时输出信号时播放说话动画。缺少实时信号时，若确认任务成功且有回复，先播放约 1.5 秒说话动画，再庆祝。
+
+### 行走与互动
+
+| 向左行走 | 向右行走 | 自主互动 | 点击互动 |
+|:---:|:---:|:---:|:---:|
+| ![向左迈步](docs/images/walk-left.png) | ![向右迈步](docs/images/walk-right.png) | ![抬手互动 Interact 片段一](docs/images/autonomous.png) | ![点击互动 Interact 片段二，显示当前状态](docs/images/click.png) |
+
+图中展示了两段互动动作。自主互动和点击互动均可随机触发其中一段。
+
+### 提醒与计时
+
+| 定时提醒 | 喝水提醒 | 休息结束 |
+|:---:|:---:|:---:|
+| ![工作期间显示取快递提醒](docs/images/reminder-bubble.png) | ![喝水提示](docs/images/water.png) | ![提示手动开始下一轮](docs/images/break-end.png) |
+
+| 专注 | 短休 | 长休 | 暂停 |
+|:---:|:---:|:---:|:---:|
+| ![紫蓝色专注倒计时](docs/images/focus-badge.png) | ![绿色短休倒计时](docs/images/short-badge.png) | ![绿色长休倒计时](docs/images/long-badge.png) | ![灰色暂停倒计时](docs/images/pause-badge.png) |
+
+| 专注完成，进入短休 | 完成第 4 轮，进入长休 |
+|:---:|:---:|
+| ![专注完成后的庆祝动画](docs/images/focus-end.png) | ![第四轮结束后的长休提示](docs/images/long-start.png) |
+
+### 原始素材姿势
+
+以下两项仅作素材预览。当前版本不将其作为独立运行状态触发。
+
+| 默认姿势 · `Default` | 失落待机 · `Sad_Idle` |
+|:---:|:---:|
+| ![原始默认姿势](docs/images/pose-default.png) | ![原始失落待机姿势](docs/images/sad-idle.png) |
+
+## 备份与卸载
+
+退出桌宠后，备份或恢复以下目录中的 `settings.json`（外观、位置及额度提醒记录）和 `reminders.json`（提醒、番茄钟进度及统计）。
+
+| 系统 | 用户数据目录 |
+|---|---|
+| Windows | `%APPDATA%\Codex Closure Pet` |
+| macOS | `~/Library/Application Support/Codex Closure Pet` |
+
+用户数据目录还包含 `pet.log` 和手动导入的素材。自定义提醒文字保存在本机，也可能出现在系统通知中。
+
+- **Windows**　退出桌宠后，从「已安装的应用」卸载。卸载程序清理启动项，保留用户数据。确认无需保留后，可手动移除上表中的应用数据目录。
+- **macOS**　退出桌宠后，从「应用程序」移除应用。
+- **Codex 插件**　如需独立移除，请参阅[插件管理](#插件管理)。如果手动配置过 `notify`，仅移除桌宠对应的配置，保留其他修改。
+
+---
 
 ## 开发启动
 
-需要 Node.js 22.12+。从包含原始本地素材的源码目录执行：
+在包含原始素材的项目根目录使用 **Node.js 22.12 或更高版本**。安装依赖时，Electron 会下载当前平台的运行时。开发版托盘菜单提供「模拟动画」。
 
-```powershell
+```sh
 npm ci
 npm start
 ```
 
-安装依赖时 Electron npm 包会下载当前平台的运行时。桌宠菜单位于 Windows 系统托盘或 macOS 顶部菜单栏，开发版菜单含「模拟动画」。左键点击角色会随机播放原版 `Interact` 的一段。长按和拖动时动画继续播放，松开后平滑吸附到边缘。透明像素支持鼠标穿透。右键角色或从桌宠菜单打开设置。置顶、隐藏、显示、退出和安装版的登录启动都在菜单中。
+### 项目结构
 
-## 连接 Codex
+| 路径 | 职责 |
+|---|---|
+| `assets/pet.js` | 加载 Spine 骨架，调度动画、行走、音效和像素气泡，支持 WebGL 与 Canvas 渲染 |
+| `src/main/`、`src/preload/` | 窗口、屏幕缩放、托盘、资源协议、设置与 IPC |
+| `src/reminders/`、`src/renderer/` | 本地日程、喝水提醒、番茄钟状态机和设置面板 |
+| `codex-plugin/`、`src/bridge/`、`src/pet/` | 事件转换、带令牌的本机回环通信与桌宠状态机 |
+| `src/codex/` | 插件安装、App Server 连接、任务结果核对及额度读取 |
+| `scripts/`、`packaging/`、`electron-builder.yml` | 配置备份、素材导入与安装包构建 |
+| `assets.sha256`、`tests/` | 原始素材校验、单元测试和 Electron 联调 |
 
-### 安装官方本地插件
+<details>
+<summary>动画实现与版本变更</summary>
 
-保持桌宠运行，从桌宠菜单选择「连接 Codex」并确认安装。安装版自带插件。Windows 上请保证 `node.exe` 在 Codex 客户端的 PATH 里。macOS 上桌宠会查找 PATH 及 Homebrew 的常见安装位置，并将找到的 Node.js 路径写入本地插件。如果 Node.js 只在终端的版本管理器中可用，请先退出桌宠，再从能运行 `node` 的终端直接启动桌宠后安装插件。
+独立版移除了原 Cordis 插件的宿主路由、计费接口、入口和语言包。渲染器沿用 Spine 3.8.99，按覆盖动作、工作状态和基础待机的优先级在 Track 0 混合。行走时逐帧调整双脚 IK、髋部、躯干和手臂，按步幅同步移动窗口。原始素材和运行库保持不变。
 
-Windows 也可以从源码目录执行：
+| 版本 | 变更 |
+|---|---|
+| v1.2.1 | 面板宽度由 324 调整至 292 个逻辑像素，内容缩至 90%，角色与桌面倒计时大小不变。 |
+| v1.2.0 | 新增提醒、番茄钟和三页设置面板。 |
+| v1.1.0 | 新增自主活动、额度提醒及回复状态识别。 |
 
-```powershell
-.\scripts\codex-plugin.ps1 -Action Install
-```
+</details>
 
-脚本先备份现有 `config.toml`，再调用 `codex plugin marketplace add` 和 `codex plugin add` 安装。重启客户端，在 CLI 输入 `/hooks`，或在 Codex Desktop 打开 **Settings → Hooks**，审阅并信任 **Codex Closure Pet** 的钩子。随后以新本地会话验证。插件更新后按客户端提示重新审阅。
+## 插件与事件
 
-本机 CLI 为 `0.169.0-alpha.11.1`。它能安装原生 `.codex-plugin/plugin.json` 插件，内置 App Server 的 `hooks/list` 能发现包中的 Hooks，安装后状态为未信任。测试中，便携格式根 `plugin.json` 可以安装，但本机 `hooks/list` 返回空列表，因此本项目采用 Codex 原生清单。[OpenAI 插件本地安装说明](https://developers.openai.com/plugins/build/plugins) · [便携清单 Hooks 上游问题](https://github.com/openai/codex/issues/47925)
+### 插件管理
 
-Codex Desktop 本机安装版本为 `26.1111.2228.0`。官方文档说明 Desktop 与 CLI 支持审阅本地 Hooks。Desktop、VS Code 扩展和远程会话的实际投递取决于各客户端版本、执行环境及管理员策略。[Codex Hooks 文档](https://learn.chatgpt.com/docs/hooks)
+Windows 用户可在源码目录用 PowerShell 管理本地插件。选择所需操作执行，脚本会先备份已有的 `config.toml`。
 
-### Windows 上启用 CLI 完成通知
+| 操作 | 命令 |
+|---|---|
+| 安装或更新 | `.\scripts\codex-plugin.ps1 -Action Install` |
+| 卸载插件并移除本地插件市场 | `.\scripts\codex-plugin.ps1 -Action Uninstall` |
 
-`notify` 可单独使用，也可与插件同时使用。它只能提供文档列出的 `agent-turn-complete`，想在 CLI 收到完成庆祝时启用它。先备份：
+安装脚本依次调用 `codex plugin marketplace add` 和 `codex plugin add`。安装后按[首次连接步骤](#新电脑首次连接)审阅 Hooks。更新后如客户端提示，请重新审阅。
+
+<details>
+<summary>插件清单与兼容性记录</summary>
+
+项目采用 `.codex-plugin/plugin.json` 原生清单。此前联调使用 Codex Desktop `26.1111.2228.0`。在 Codex CLI `0.169.0-alpha.11.1` 上测试时，App Server 的 `hooks/list` 可以发现插件钩子，初始状态为未信任。使用根目录 `plugin.json` 便携清单时，插件可安装，但钩子列表为空。该结果限于当时的测试版本。
+
+[本地插件安装文档](https://developers.openai.com/plugins/build/plugins) · [便携清单问题记录](https://github.com/openai/codex/issues/47925) · [Codex Hooks 文档](https://learn.chatgpt.com/docs/hooks)
+
+</details>
+
+<details>
+<summary>可选配置 · Windows CLI 完成通知</summary>
+
+CLI 的 `notify` 可独立使用，也可与插件并用，仅提供 `agent-turn-complete` 完成事件。在源码目录备份用户配置并生成配置片段。
 
 ```powershell
 $codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
@@ -64,127 +248,40 @@ if (Test-Path -LiteralPath $codexConfig) {
 .\scripts\codex-plugin.ps1 -Action NotifySnippet
 ```
 
-把输出的 `notify = [...]` 加到用户配置首个 TOML 表之前。如果已有 `notify`，保留原值并使用 Hooks，或自行把两条通知通过一个调度命令组合。数组是一个可执行文件及其参数，Codex 会把 JSON 追加为最后一个参数。测试确认本机 CLI 的 `--strict-config` 接受该键，且执行任务时确实调用了通知程序。Desktop 的外部 `notify` 投递待验证。[Codex notify 文档](https://learn.chatgpt.com/docs/config-file/config-advanced#notify)
+将输出的 `notify = [...]` 放在 `config.toml` 首个 TOML 表之前。已有 `notify` 时，保留原值并使用 Hooks，或由单一命令分发多个通知。CLI 会将事件 JSON 追加为最后一个参数。本机 CLI 已验证该通知方式，Desktop 投递尚未验证。参见 [Codex notify 文档](https://learn.chatgpt.com/docs/config-file/config-advanced#notify)。
+
+</details>
 
 ### 状态与原版动画
 
-| 来源 | 表现 |
+下表供联调时核对事件。角色外观见[状态与动画截图](#状态与动画截图)。
+
+| 事件或判定 | 处理方式 |
 |---|---|
-| 空闲 | `Idle` |
-| `UserPromptSubmit` / `PreModelRequest` | 思考，`Special_B` 原版点头循环；模型继续请求时恢复活动 |
-| `PreToolUse` / `PostToolUse` | 工作，`Special_B` 连贯播放；最后一个工具结束后回思考 |
-| `PermissionRequest` | `Special_A` 和像素审批气泡 |
-| `Stop` | 结束当前活动并开始核对同一轮的终态 |
-| App Server 确认同一轮 `completed`，或收到 `agent-turn-complete` | `Happy`、原版音效和气泡，随后待机 |
-| `Interrupt` | `Sad_Begin`、原版中断音效和气泡 |
-| `SessionEnd` | 清理对应会话的活动状态 |
-| App Server 确认同一轮 `failed` | `Sad_Begin` 错误反馈 |
-| 收到对应活动会话和轮次的 `item/agentMessage/delta` | 播放 `Talk`，工具和审批等事件可打断 |
-| 未收到实时信号，有回复且确认成功 | 短播约 1.5 秒 `Talk` 后庆祝，其他任务活跃时优先显示其状态 |
+| 无活动 | 循环播放 `Idle` |
+| `UserPromptSubmit`、`PreModelRequest` | 进入思考，播放 `Special_B` |
+| `PreToolUse`、`PostToolUse` | 连续播放 `Special_B`，最后一个工具结束后恢复思考 |
+| `item/agentMessage/delta` | 仅对匹配的会话和轮次播放 `Talk`，工具调用和审批可打断 |
+| `PermissionRequest` | 播放 `Special_A` 并显示审批气泡 |
+| `Stop` | 核对同一轮的终态，单独收到此事件不会触发庆祝 |
+| `completed` 或 `agent-turn-complete` | 播放 `Happy`，其他任务仍活跃时优先展示活动状态 |
+| `Interrupt` 或 `failed` | 播放 `Sad_Begin` 并显示对应反馈 |
+| `SessionEnd` | 清理该会话的活动状态 |
 
-钩子只转发会话、轮次、工具调用 ID、事件类型、发送时间和是否有回复的布尔标记。不会转发回复正文。任务期间的钩子在后台运行，Codex 在会话关闭时同步发出 `SessionEnd`，该命令由 Codex 限时 1 秒，本地回环请求最多等 160 毫秒。桌宠处理重复和乱序工具事件，并在其他轮次活跃时优先展示活动。审批指示在模型继续、轮次结束或两分钟超时后收起。强制杀死 Codex 或丢失结束事件时，桌宠在最后活动 15 分钟后回到待机。
+<details>
+<summary>事件传输、终态核对与额度接口</summary>
 
-普通 `Stop` 可以继续同一轮。桌宠收到 Stop 后，通过官方 App Server 的 `thread/turns/list` 复核该轮终态，请求省略会话条目。分叉会话通过所属会话 ID 找到对应线程，再匹配确切轮次。读取不到终态时直接回到待机。已保存轮次可使用此方式确认完成、中断或错误。实时活动由 Desktop 或 CLI 的本地 Hooks 驱动。桌宠复用自己的本地 App Server 连接，空闲两分钟后释放。独立的 Desktop 和 CLI 会话通常不会把实时文字增量发送到这条连接，默认依赖 Stop 的回复标记及终态确认。桌宠不会主动接管其他会话，也不会把思考阶段当作正在回答。日志中的投递时间从 Hook 进程内部计时，连接启动与终态核对分别记录毫秒耗时。[App Server 协议](https://learn.chatgpt.com/docs/app-server)
+- **隐私与传输**　Hooks 仅转发会话、轮次、工具调用 ID、事件类型、发送时间和回复存在标记。任务钩子在后台运行，`SessionEnd` 同步发送，命令限时 1 秒，本机回环请求最多等待 160 毫秒。
+- **超时与恢复**　状态机处理重复及乱序事件。模型继续、轮次结束或等待超过 2 分钟时收起审批提示。若结束事件丢失，最后一次活动 15 分钟后恢复待机。
+- **终态核对**　同一轮在 `Stop` 后仍可能继续。桌宠通过 `thread/turns/list` 仅查询轮次信息，分叉会话按所属会话 ID 查找线程并匹配轮次。无法确认终态时回到待机。独立 Desktop 或 CLI 会话通常无法向桌宠连接提供实时文字增量。
+- **连接与日志**　桌宠复用 App Server 连接，空闲两分钟后释放。日志记录 Hook 投递、连接启动及终态核对的耗时。
+- **额度字段**　`account/rateLimits/read` 返回的 300 分钟和 10080 分钟窗口分别对应 5 小时限额与周限额。积分读取 `credits.balance`，重置卡读取 `rateLimitResetCredits.availableCount`。
 
-### 查看 Codex 额度
+[App Server 协议](https://learn.chatgpt.com/docs/app-server) · [额度接口](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
 
-右键角色或在托盘选择「查看 Codex 额度」，在设置面板中查看 5 小时、周限额的剩余百分比和重置时间、积分、剩余重置卡。右上角 ↻ 可手动刷新。桌宠调用 `account/rateLimits/read`，按 300 和 10080 分钟识别周期，读取积分余额及 `rateLimitResetCredits.availableCount`，缺失项显示「—」。仅查询，不使用重置卡。
+</details>
 
-启动后、每 5 分钟、任务结束后及打开面板时自动刷新，合并并发及短时间内的请求。开启气泡与额度提醒时，两个周期各自按剩余 20%、10%、0% 提醒，跨档只提醒最紧急的一档，记录保存在设置文件中。额度恢复或周期变更后重新计算。使用 ChatGPT 登录时可用，查询独立于插件信任状态。[官方额度接口](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
+## 素材授权
 
-## Windows 本机安装
-
-```powershell
-npm ci
-npm run dist:win
-```
-
-运行 `dist/Codex-Closure-Pet-1.2.0-x64-Setup.exe`。安装程序未签名。安装器会更新桌面快捷方式的头像 ICO 路径。桌宠首次启动时会校验并直接读取安装目录 `resources\assets` 中自带的素材，无需手动导入。
-
-内置素材缺失或校验失败时，桌宠会尝试读取 `%APPDATA%\Codex Closure Pet\assets`。如果该目录也无法通过校验，会弹窗让你选择个人持有的原项目目录或 `assets` 文件夹，校验并导入素材。也可用 `npm run assets:import` 提前导入仓库素材。含现有素材的安装包仅供个人本机自用。素材授权见 [NOTICE.md](NOTICE.md)。
-
-桌宠设置保存在 `%APPDATA%\Codex Closure Pet\settings.json`。提醒文字、时间安排、喝水设置、未读记录、番茄钟进度及当日统计保存在同目录的 `reminders.json`。这两个文件只在本机保存，备份或恢复前先退出桌宠。卸载时先退出桌宠，再从 Windows「已安装的应用」卸载；安装器会清理本应用的启动项。独立移除 Codex 插件可运行：
-
-```powershell
-.\scripts\codex-plugin.ps1 -Action Uninstall
-```
-
-如果手工配置了 `notify`，卸载时只移除本应用添加的那一行。配置恢复时优先从备份取回本应用改动涉及的键，保留备份之后的其他修改。Windows 卸载会保留设置、本地素材和日志，确认无需保留后可手动移除对应应用数据目录。
-
-## macOS 本机打包与测试
-
-目前已在 Windows 验证共享代码和素材校验。macOS 的 DMG 构建、安装和桌面交互待按下面的步骤在 Mac 实机验证。
-
-### 准备项目并运行开发版
-
-在 macOS 13 或更高版本上准备 Node.js 22.12+。把当前项目目录拷到 Mac，包含 `assets/`、`assets.sha256`、`packaging/` 和 `codex-plugin/`。如果 macOS 改动还在工作区里，请一起复制新增文件和未提交的修改。`node_modules/`、`build/`、`dist/` 和本地缓存可以跳过，Mac 会重新安装依赖和构建。
-
-在项目根目录执行下面的命令。`node` 应显示 `darwin arm64`（Apple Silicon）或 `darwin x64`（Intel）。如果 Apple Silicon Mac 显示 `x64`，当前 Node.js 正通过 Rosetta 运行。建议换成原生 arm64 Node.js 后再安装依赖和测试。
-
-```sh
-node --version
-node -p 'process.platform + " " + process.arch'
-npm ci
-npm test
-npm start
-```
-
-开发版启动后，桌宠应播放待机动画，顶部菜单栏应出现头像图标。可从菜单的「模拟动画」检查思考、工作、等待审批、完成和中断。确认后从菜单退出桌宠，再打包。
-
-### 构建并安装 DMG
-
-在 Mac 上运行以下命令。默认构建当前 Node.js 的架构。
-
-```sh
-npm run dist:mac
-npm run test:electron -- --first-run --asar
-```
-
-第二条命令用空的临时用户数据目录运行打包版，验证内置素材能直接渲染，且启动时未弹出素材选择器。测试读取与当前 Node.js 架构对应的 `dist/mac-arm64/` 或 `dist/mac/`。如需为另一种架构打包，可用 `npm run dist:mac -- --arm64` 或 `npm run dist:mac -- --x64`，再在对应架构上验证。
-
-打开 `dist/Codex-Closure-Pet-1.2.0-mac-arm64.dmg` 或 `dist/Codex-Closure-Pet-1.2.0-mac-x64.dmg`，把 `.app` 拖到「应用程序」，再从那里打开。本机测试包采用临时签名（ad hoc），未经 Apple 公证。含现有素材的安装包仅供个人本机自用。 [素材授权说明](NOTICE.md)
-
-### 真机检查清单
-
-- [ ] **首次打开。** 直接显示桌宠并播放待机动画，无需导入素材。屏幕顶部有桌宠菜单，可以隐藏、显示和退出应用。
-- [ ] **窗口交互。** 点角色能播放点击动作，点透明区域能操作后方窗口。拖到屏幕边缘并松开时会吸附。有外接屏时，再检查跨屏拖动和不同缩放比例下的点击位置。
-- [ ] **设置与重启。** 修改大小、音量或置顶状态，退出重开后检查设置和位置。需要验证登录启动时，开启菜单里的「开机启动」，在系统设置搜索「登录项」，再注销并重新登录检查。
-- [ ] **Codex 联动。** 先确认安装了 Node.js 和 Codex，再用菜单里的「连接 Codex」。重启 Codex，在 Hooks 设置里审阅并信任桌宠插件。在新本地会话里发一条会调用工具的请求，观察思考、工作和完成反馈。再试一次中断，确认桌宠能回到待机。
-
-设置、`reminders.json`、日志和手动导入的素材位于 `~/Library/Application Support/Codex Closure Pet`。遇到问题时，可在终端查看最近的桌宠日志。
-
-```sh
-tail -n 80 "$HOME/Library/Application Support/Codex Closure Pet/pet.log"
-```
-
-如果终端能运行 `node`，但桌宠菜单提示找不到 Node.js，可以先退出桌宠，再从该终端启动 `"/Applications/Codex Closure Pet.app/Contents/MacOS/Codex Closure Pet"`，然后在菜单里重新连接。需要手动导入素材时，从源码目录运行 `npm run assets:import`。卸载时先退出桌宠，再从「应用程序」移除它。
-
-## 源码与验证
-
-| 部分 | 职责 |
-|---|---|
-| `assets/pet.js` | 原版 Spine 加载、WebGL 与 Canvas 渲染、动画调度、点击段、音效及像素气泡 |
-| `src/reminders/`、`src/renderer/timers.js` | 本地日程、喝水提醒、番茄钟状态与计时面板 |
-| `src/main/`、`src/preload/` | 自定义本地资源协议、透明窗口、DPI、托盘、设置、最小 IPC |
-| `codex-plugin/`、`src/bridge/`、`src/pet/` | Hook/notify 转换、带令牌的回环桥、独立 TS 状态机 |
-| `scripts/`、`packaging/`、`electron-builder.yml` | 插件安装与备份、本地素材导入、Windows 和 macOS 安装包 |
-| `assets.sha256`、`tests/` | 原始素材基线、状态机与桥测试、Electron GUI/CLI 联调 |
-
-改造前，Cordis 的 `apply(root)` 注入前端并注册 `agent/assistant-stream`、`tools/result`、`agent/error`、`agent/status` 和 `session/event`，还负责余额、计费与配置接口。原前端通过定时 HTTP 拉状态，使用 alpha 命中、浏览器拖动拦截及 Web Animations 气泡效果。独立版移除了这些宿主路由、计费逻辑、Cordis 入口和语言包。
-
-模型为 Spine 3.8.99，实际动画是 `Default`、`Happy`、`Idle`、`Interact`、`Sad_Begin`、`Sad_Idle`、`Special_A`、`Special_B`、`Talk`。原版 `base / work / overlay` 是软件层级，最终在 Spine Track 0 混合。原始待机是 `Idle` 循环。随机时序出现在 `Special_B` 点头循环和点击段，调度逻辑随渲染器保留。
-
-```powershell
-npm test
-npm run test:electron
-npm run test:electron -- --canvas
-npm run test:electron -- --drag
-npm run test:electron -- --upgrade --capture
-npm run test:electron -- --timers --capture
-npm run test:electron -- --first-run
-npm run test:electron -- --first-run --asar
-npm run test:electron -- --codex
-npm run verify:assets
-```
-
-`--first-run --asar` 在打包后验证应用用空用户数据目录直接读取内置素材。`--first-run` 验证没有内置素材时的手动导入。`--codex` 使用真实 CLI、临时 Codex 配置和本地模拟模型，验证通知对动画的影响并核实 App Server 的插件加载。所有 Electron 冒烟测试都使用临时桌宠设置和 Codex 目录。`--upgrade` 使用模拟时间、额度与联动事件验证面板、双向行走、中断与短播。`--timers` 使用临时数据和模拟的睡眠事件、系统通知验证提醒、倒计时、优先级和未读记录。`--capture` 将面板和步态测试截图保存至 build 目录。配合 `--codex` 可用本地模拟模型验证真实 App Server 的增量通知，并对比冷启动加旧等待时间与复用连接立即核对的耗时。真实桌面体验仍需在目标机器检查跨显示器拖动与点击穿透、登录自启、Desktop 信任后投递和安装/卸载。
+​    ***《明日方舟》可露希尔 Spine 模型、贴图、音效：版权归上海鹰角网络；另外[可露希尔 Spine模型](https://github.com/fengshiyangrouguan/dsh-closure-skin) 为B站up主fengshiyangrouguan作品*** 。
+​    项目代码采用 [MIT 许可](LICENSE)。角色素材及第三方运行库适用各自的许可条款。含受限素材的安装包仅供个人本机使用，请勿公开分发受限素材。详见 [NOTICE.md](NOTICE.md)。
