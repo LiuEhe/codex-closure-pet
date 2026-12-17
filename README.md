@@ -2,6 +2,13 @@
 
 支持 Windows 10/11 x64 和 macOS 13+ 的桌宠。可露希尔在独立透明窗口中运行，未连接 Codex 时播放原版待机动画。已启用并信任 Hooks 的本地 Codex 会话可以驱动思考、工具执行、审批提醒和中断反馈。
 
+## v1.1.0 升级
+
+- Windows 下先退出旧桌宠，运行 `dist/Codex-Closure-Pet-1.1.0-x64-Setup.exe`。旧设置和手动位置会保留。右键角色可以分别关闭自主行走、自主互动和额度提醒。
+- 如已安装旧插件，在新桌宠托盘中再次选择「连接 Codex」，确认后重启 Codex，进入「设置 → Hooks」复核并信任桌宠钩子，再开新对话。插件 1.1.0 增加了回复存在标记，旧插件仍可用原有状态动画。
+- 空闲时每隔 60～180 秒随机走几步或安静地播放一段互动。左右范围为上次手动位置两侧各 120 个逻辑像素乘以角色缩放比例，受当前屏幕工作区限制。手动拖拽和重置位置会更新中心，自动移动不会。鼠标靠近、开始拖动、打开设置、隐藏或收到 Codex 活动时取消自主动作。
+- 行走通过 Spine 运行时对双脚 IK、髋部、躯干和手臂进行逐帧偏移。原始素材及运行库继续按 SHA-256 校验。
+
 ## 开发启动
 
 需要 Node.js 22.12+。从包含原始本地素材的源码目录执行：
@@ -59,15 +66,18 @@ if (Test-Path -LiteralPath $codexConfig) {
 | `Interrupt` | `Sad_Begin`、原版中断音效和气泡 |
 | `SessionEnd` | 清理对应会话的活动状态 |
 | App Server 确认同一轮 `failed` | `Sad_Begin` 错误反馈 |
-| 开发模式说话模拟 | `Talk` 播完整段 |
+| 收到对应活动会话和轮次的 `item/agentMessage/delta` | 播放 `Talk`，工具和审批等事件可打断 |
+| 未收到实时信号，有回复且确认成功 | 短播约 1.5 秒 `Talk` 后庆祝，其他任务活跃时优先显示其状态 |
 
-钩子只转发会话、轮次、工具调用 ID 和事件类型。任务期间的钩子在后台运行，Codex 在会话关闭时同步发出 `SessionEnd`，该命令由 Codex 限时 1 秒，本地回环请求最多等 160 毫秒。桌宠处理重复和乱序工具事件，并在其他轮次活跃时优先展示活动。审批指示在模型继续、轮次结束或两分钟超时后收起。强制杀死 Codex 或丢失结束事件时，桌宠在最后活动 15 分钟后回到待机。
+钩子只转发会话、轮次、工具调用 ID、事件类型、发送时间和是否有回复的布尔标记。不会转发回复正文。任务期间的钩子在后台运行，Codex 在会话关闭时同步发出 `SessionEnd`，该命令由 Codex 限时 1 秒，本地回环请求最多等 160 毫秒。桌宠处理重复和乱序工具事件，并在其他轮次活跃时优先展示活动。审批指示在模型继续、轮次结束或两分钟超时后收起。强制杀死 Codex 或丢失结束事件时，桌宠在最后活动 15 分钟后回到待机。
 
-普通 `Stop` 可以继续同一轮。桌宠收到 Stop 后，通过官方 App Server 的 `thread/turns/list` 复核该轮终态，请求省略会话条目。分叉会话通过所属会话 ID 找到对应线程，再匹配确切轮次。读取不到终态时直接回到待机。已保存轮次可使用此方式确认完成、中断或错误。实时活动由 Desktop 或 CLI 的本地 Hooks 驱动。说话动画可在开发菜单模拟。[App Server 协议](https://learn.chatgpt.com/docs/app-server)
+普通 `Stop` 可以继续同一轮。桌宠收到 Stop 后，通过官方 App Server 的 `thread/turns/list` 复核该轮终态，请求省略会话条目。分叉会话通过所属会话 ID 找到对应线程，再匹配确切轮次。读取不到终态时直接回到待机。已保存轮次可使用此方式确认完成、中断或错误。实时活动由 Desktop 或 CLI 的本地 Hooks 驱动。桌宠复用自己的本地 App Server 连接，空闲两分钟后释放。独立的 Desktop 和 CLI 会话通常不会把实时文字增量发送到这条连接，默认依赖 Stop 的回复标记及终态确认。桌宠不会主动接管其他会话，也不会把思考阶段当作正在回答。日志中的投递时间从 Hook 进程内部计时，连接启动与终态核对分别记录毫秒耗时。[App Server 协议](https://learn.chatgpt.com/docs/app-server)
 
 ### 查看 Codex 额度
 
-在托盘选择「查看 Codex 额度」。桌宠用本机已登录的 Codex 调用 `account/rateLimits/read`，显示各窗口剩余百分比、重置时间以及服务返回的额外点数。使用 ChatGPT 登录时可用，查询独立于插件信任状态。[官方额度接口](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
+右键角色或在托盘选择「查看 Codex 额度」，在设置面板中查看 5 小时、周限额的剩余百分比和重置时间、积分、剩余重置卡。右上角 ↻ 可手动刷新。桌宠调用 `account/rateLimits/read`，按 300 和 10080 分钟识别周期，读取积分余额及 `rateLimitResetCredits.availableCount`，缺失项显示「—」。仅查询，不使用重置卡。
+
+启动后、每 5 分钟、任务结束后及打开面板时自动刷新，合并并发及短时间内的请求。开启气泡与额度提醒时，两个周期各自按剩余 20%、10%、0% 提醒，跨档只提醒最紧急的一档，记录保存在设置文件中。额度恢复或周期变更后重新计算。使用 ChatGPT 登录时可用，查询独立于插件信任状态。[官方额度接口](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
 
 ## Windows 本机安装
 
@@ -76,7 +86,7 @@ npm ci
 npm run dist:win
 ```
 
-运行 `dist/Codex-Closure-Pet-1.0.5-x64-Setup.exe`。安装程序未签名。安装器会更新桌面快捷方式的头像 ICO 路径。桌宠首次启动时会校验并直接读取安装目录 `resources\assets` 中自带的素材，无需手动导入。
+运行 `dist/Codex-Closure-Pet-1.1.0-x64-Setup.exe`。安装程序未签名。安装器会更新桌面快捷方式的头像 ICO 路径。桌宠首次启动时会校验并直接读取安装目录 `resources\assets` 中自带的素材，无需手动导入。
 
 内置素材缺失或校验失败时，桌宠会尝试读取 `%APPDATA%\Codex Closure Pet\assets`。如果该目录也无法通过校验，会弹窗让你选择个人持有的原项目目录或 `assets` 文件夹，校验并导入素材。也可用 `npm run assets:import` 提前导入仓库素材。含现有素材的安装包仅供个人本机自用。素材授权见 [NOTICE.md](NOTICE.md)。
 
@@ -119,7 +129,7 @@ npm run test:electron -- --first-run --asar
 
 第二条命令用空的临时用户数据目录运行打包版，验证内置素材能直接渲染，且启动时未弹出素材选择器。测试读取与当前 Node.js 架构对应的 `dist/mac-arm64/` 或 `dist/mac/`。如需为另一种架构打包，可用 `npm run dist:mac -- --arm64` 或 `npm run dist:mac -- --x64`，再在对应架构上验证。
 
-打开 `dist/Codex-Closure-Pet-1.0.5-mac-arm64.dmg` 或 `dist/Codex-Closure-Pet-1.0.5-mac-x64.dmg`，把 `.app` 拖到「应用程序」，再从那里打开。本机测试包采用临时签名（ad hoc），未经 Apple 公证。含现有素材的安装包仅供个人本机自用。 [素材授权说明](NOTICE.md)
+打开 `dist/Codex-Closure-Pet-1.1.0-mac-arm64.dmg` 或 `dist/Codex-Closure-Pet-1.1.0-mac-x64.dmg`，把 `.app` 拖到「应用程序」，再从那里打开。本机测试包采用临时签名（ad hoc），未经 Apple 公证。含现有素材的安装包仅供个人本机自用。 [素材授权说明](NOTICE.md)
 
 ### 真机检查清单
 
@@ -155,10 +165,11 @@ npm test
 npm run test:electron
 npm run test:electron -- --canvas
 npm run test:electron -- --drag
+npm run test:electron -- --upgrade --capture
 npm run test:electron -- --first-run
 npm run test:electron -- --first-run --asar
 npm run test:electron -- --codex
 npm run verify:assets
 ```
 
-`--first-run --asar` 在打包后验证应用用空用户数据目录直接读取内置素材。`--first-run` 验证没有内置素材时的手动导入。`--codex` 使用真实 CLI、临时 Codex 配置和本地模拟模型，验证通知对动画的影响并核实 App Server 的插件加载。其余 Electron 冒烟测试清空子进程 PATH，覆盖没有 Codex 可执行文件的桌宠启动。真实桌面体验仍需在目标机器检查跨显示器拖动与点击穿透、登录自启、Desktop 信任后投递和安装/卸载。
+`--first-run --asar` 在打包后验证应用用空用户数据目录直接读取内置素材。`--first-run` 验证没有内置素材时的手动导入。`--codex` 使用真实 CLI、临时 Codex 配置和本地模拟模型，验证通知对动画的影响并核实 App Server 的插件加载。所有 Electron 冒烟测试都使用临时桌宠设置和 Codex 目录。`--upgrade` 使用模拟时间、额度与联动事件验证面板、双向行走、中断与短播。`--capture` 将面板和步态测试截图保存至 build 目录。配合 `--codex` 可用本地模拟模型验证真实 App Server 的增量通知，并对比冷启动加旧等待时间与复用连接立即核对的耗时。真实桌面体验仍需在目标机器检查跨显示器拖动与点击穿透、登录自启、Desktop 信任后投递和安装/卸载。
