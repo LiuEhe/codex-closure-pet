@@ -99,6 +99,7 @@ export async function testReminders({win, js, root, until, signal, menu}) {
     await until(() => evaluate('byId("inbox").hidden'), 'clear unread')
     await select('timer')
     await until(() => evaluate('byId("phase").textContent === "短休中"'), 'automatic break')
+    await capture('short-break')
     powerMonitor.emit('suspend')
     advance += 3600000
     powerMonitor.emit('resume')

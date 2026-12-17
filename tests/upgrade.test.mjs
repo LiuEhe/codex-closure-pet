@@ -89,6 +89,8 @@ test('two monitors, both edges, sizes and walk radius keep panel and pet in work
     for (const left of [x,x+560,x+1600-width]) for (const top of [-200,700-height]) {
       const pet = {x:left,y:top,width,height}
       const p = panelBounds(area,pet,size)
+      assert.equal(p.width,292)
+      assert.ok(p.height <= 500)
       assert.ok(p.x >= x && p.x+p.width <= x+1600 && p.y >= -200 && p.y+p.height <= 700)
       for(let i=0;i<30;i++){
         pet.x += walkDistance(area,pet,left,size,()=> i%2 ? 0.98 : 0.01)
