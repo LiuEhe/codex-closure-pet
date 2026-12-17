@@ -7,7 +7,9 @@ interface QuotaWindow {
   resetsAt?: number
 }
 
-interface Quota {
+export interface Quota {
+  updatedAt: number
+  resetCards?: number
   windows: QuotaWindow[]
   credits?: string
 }
@@ -28,7 +30,10 @@ export function parseQuota(value: unknown): Quota {
   const response = isRecord(value) ? value : {}
   const buckets = response.rateLimitsByLimitId
   const bucket = isRecord(buckets) && isRecord(buckets.codex) ? buckets.codex : response.rateLimits
-  if (!isRecord(bucket)) return { windows: [] }
+  const count = isRecord(response.rateLimitResetCredits) ? response.rateLimitResetCredits.availableCount : undefined
+  const resetCards = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined
+  const updatedAt = Date.now()
+  if (!isRecord(bucket)) return { windows: [], resetCards, updatedAt }
 
   const windows = [quotaWindow(bucket.primary), quotaWindow(bucket.secondary)]
     .filter((entry): entry is QuotaWindow => entry !== undefined)
@@ -36,15 +41,15 @@ export function parseQuota(value: unknown): Quota {
   const credits = isRecord(rawCredits) && rawCredits.unlimited === true ? '不限'
     : isRecord(rawCredits) && typeof rawCredits.balance === 'string' && /^\d{1,16}(?:\.\d{1,4})?$/.test(rawCredits.balance)
       ? rawCredits.balance : undefined
-  return { windows, credits }
+  return { windows, credits, resetCards, updatedAt }
 }
 
 export async function queryQuota(call: Call) {
   const account = await call('account/read', { refreshToken: false })
   if (!isRecord(account) || !isRecord(account.account)) throw new Error('请先用 ChatGPT 登录本机 Codex Desktop。')
   if (account.account.type !== 'chatgpt') throw new Error('当前 Codex 登录方式没有可查询的 ChatGPT 额度。')
-  const quota = parseQuota(await call('account/rateLimits/read'))
-  if (!quota.windows.length && quota.credits === undefined) throw new Error('Codex 此次未返回可显示的额度。')
+  const quota = parseQuota(await call('account/rateLimits/read', { excludeResetCreditDetails: true }))
+  if (!quota.windows.length && quota.credits === undefined && quota.resetCards === undefined) throw new Error('Codex 此次未返回可显示的额度。')
   return quota
 }
 
@@ -58,5 +63,24 @@ export function formatQuota(quota: Quota) {
       (resetsAt ? '　·　' + formatter.format(new Date(resetsAt * 1000)) + ' 重置' : '')
   })
   if (quota.credits !== undefined) lines.push('额外点数　' + quota.credits)
+  if (quota.resetCards !== undefined) lines.push('重置卡　' + quota.resetCards + ' 张')
   return lines.join('\n')
+}
+
+export type AlertHistory = NonNullable<import('../main/settings.js').Settings['alerts']>
+export function quotaAlerts(quota: Quota, history: AlertHistory) {
+  const alerts: string[] = []
+  for (const { remaining, duration, resetsAt } of quota.windows) {
+    if (duration !== 300 && duration !== 10080) continue
+    const last = history[duration]
+    const level = remaining === 0 ? 0 : remaining <= 10 ? 10 : remaining <= 20 ? 20 : undefined
+    if (level === undefined) { delete history[duration]; continue }
+    const same = !last?.resetsAt || !resetsAt || last.resetsAt === resetsAt
+    if (same && last && last.level <= level) continue
+    const label = duration === 300 ? '5小时额度' : '周额度'
+    history[duration] = { level, resetsAt }
+    alerts.push('博士，' + label + (level === 0 ? '已用尽（0%），休息一下吧！'
+      : '只剩' + remaining + (level === 10 ? '%，快用完了哦！' : '%啦～')))
+  }
+  return alerts
 }
