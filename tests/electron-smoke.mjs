@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, screen, Tray } from 'electron'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -259,15 +260,38 @@ async function smoke() {
       console.log('Settings, walking, interruption and short Talk passed')
     } finally { screen.getCursorScreenPoint = cursor; Math.random = random }
   }
+  // Observe actual starts as well as progress. A fixed delay can sample the
+  // same Canvas frame twice, and the nod loop can reverse trackTime.
+  await js(`(() => {
+    const proto = window.spine.AnimationState.prototype
+    const original = proto.setAnimation
+    let starts = 0
+    proto.setAnimation = function (track, name, loop) {
+      if (track === 0 && name === 'Special_B') starts++
+      return original.call(this, track, name, loop)
+    }
+    window.finishThinkingProbe = () => {
+      proto.setAnimation = original
+      delete window.finishThinkingProbe
+      return starts
+    }
+  })()`)
   await signal('start')
-  await until(async () => (await inspect()).animation === 'Special_B', 'thinking animation')
-  await pause(400)
-  const work = await inspect()
+  const work = await until(async () => {
+    const pose = await inspect()
+    return pose.activity === 'THINKING' && pose.animation === 'Special_B' && pose.trackTime >= 0.2 && pose
+  }, 'thinking animation advances')
   for (let i = 0; i < 20; i++) await signal('tool-start', 'tool-1')
-  await pause(100)
-  const stillWorking = await inspect()
+  const afterEvents = await inspect()
+  const stillWorking = await until(async () => {
+    const pose = await inspect()
+    return pose.activity === 'WORKING' && pose.frames > afterEvents.frames && pose
+  }, 'a working frame rendered after rapid events')
+  const starts = await js('window.finishThinkingProbe()')
+  console.log('Special_B starts, frames and track times', starts, work.frames, stillWorking.frames, work.trackTime, stillWorking.trackTime)
+  assert.equal(starts, 1, 'rapid events do not restart Special_B')
   assert.equal(stillWorking.animation, 'Special_B')
-  assert.ok(stillWorking.trackTime > work.trackTime, 'rapid events do not restart Special_B')
+  assert.ok(stillWorking.trackTime > work.trackTime, 'Special_B keeps advancing')
   await signal('completed')
   await until(async () => (await inspect()).animation === 'Happy', 'completion feedback')
   await until(async () => (await inspect()).animation === 'Idle', 'return to idle')
@@ -374,12 +398,14 @@ async function smoke() {
           await until(() => win.getBounds().y === -1, 'window moves just above the screen origin')
           await js("window.closurePet.drag('end')")
           await until(() => win.getBounds().y === 0, 'snap reaches the screen origin')
-          await until(async () => {
-            const settings = JSON.parse(await readFile(join(scratch, 'settings.json'), 'utf8').catch((error) => {
+          // Close each read before the main process can atomically replace the file on Windows.
+          await until(() => {
+            try {
+              return JSON.parse(readFileSync(join(scratch, 'settings.json'), 'utf8')).position?.y === 0
+            } catch (error) {
               if (error.code !== 'ENOENT') throw error
-              return '{}'
-            }))
-            return settings.position?.y === 0
+              return false
+            }
           }, 'snap at the screen origin is persisted')
           console.log('Windows snap across negative zero passed')
         } finally {
