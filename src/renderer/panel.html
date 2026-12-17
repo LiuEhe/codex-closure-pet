@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>桌宠设置</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#e8eaf6;font:13px/1.4 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;user-select:none}
+main{margin:5px;padding:11px 14px 13px;background:rgba(29,31,40,.985);border:1px solid #40424e;border-radius:13px;box-shadow:0 2px 5px #10121d55;max-height:calc(100vh - 10px);overflow:auto;scrollbar-width:thin;scrollbar-color:#505364 transparent}
+.row,header,footer,.pair{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.row{min-height:32px;color:#bbc1d5}
+button{border:1px solid #4a4e5e;background:#2d303c;border-radius:7px;padding:4px 10px;font:inherit;color:#e8eaf6;cursor:pointer}
+button:hover{background:#404458}
+button:focus-visible,input:focus-visible{outline:2px solid #a4adff;outline-offset:1px}
+button[aria-pressed=true],#done{color:white;background:#666fdb;border-color:#828af7}
+button[aria-pressed=true]:hover,#done:hover{background:#737dec}
+.mirror{display:flex;overflow:hidden;border:1px solid #484b59;border-radius:7px}
+.mirror button{background:transparent;border:none;border-radius:0;padding:4px 11px}
+.mirror button:hover{background:#42465a}
+.mirror button[aria-pressed=true]{background:#666fdb}
+.mirror button:focus-visible{outline-offset:-2px}
+input{min-width:0;width:122px;height:18px;accent-color:#858fff;cursor:pointer;margin:0 0 0 auto}
+#volume{width:81px;margin:0}
+output{width:40px;text-align:right;color:#e8eaf6}
+section{border-block:1px solid #3c404f;padding:7px 0;margin:7px 0 10px}
+header{height:28px;margin-bottom:5px}
+strong{font-size:14px}
+small,#status{color:#abb3cb;font-size:11px}
+#status{margin-left:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#refresh{font-size:19px;color:#aeb4ff;line-height:22px;width:27px;height:26px;padding:0;background:transparent;border-color:transparent}
+#refresh:hover{background:#3a3f55}
+#refresh:disabled{opacity:.45;cursor:wait}
+.limit{display:grid;grid-template-columns:68px 1fr 40px;align-items:center;column-gap:7px;min-height:41px}
+.limit small{grid-column:2/4;align-self:start}
+.track{height:6px;border-radius:4px;background:#424654;overflow:hidden}
+.track i{display:block;width:0;height:100%;border-radius:4px;transition:width .25s}
+.pair{min-height:32px;color:#bbc1d5}
+.pair b{margin-left:6px;color:#eef0fc;font-weight:500;overflow-wrap:anywhere}
+footer button{flex:1;padding:7px 0}
+</style>
+<script defer src="/panel.js"></script>
+</head>
+<body>
+<main>
+<div class="row">镜像<div class="mirror" role="group" aria-label="镜像">
+<button data-mirror="auto">自动</button><button data-mirror="always">始终</button><button data-mirror="never">不镜像</button></div></div>
+<label class="row">大小<input id="size" type="range" min="60" max="200" step="5"><output for="size"></output></label>
+<div class="row">气泡<button id="bubble" aria-label="气泡"></button></div>
+<label class="row">透明度<input id="opacity" type="range" min="30" max="100" step="5"><output for="opacity"></output></label>
+<div class="row">音效<span style="flex:1"></span><button id="sound" aria-label="音效"></button><input aria-label="音量" id="volume" type="range" min="0" max="100" step="5"><output for="volume"></output></div>
+<div class="row">自主行走<button id="walk" aria-label="自主行走"></button></div>
+<div class="row">自主互动<button id="interact" aria-label="自主互动"></button></div>
+<section>
+<header><strong>Codex 额度</strong><span id="status" role="status">查询中…</span><button id="refresh" aria-label="刷新额度" title="刷新额度">↻</button></header>
+<div class="limit" id="hours"><span>5小时限额</span><div class="track"><i></i></div><output>—</output><small>—</small></div>
+<div class="limit" id="week"><span>周限额</span><div class="track"><i></i></div><output>—</output><small>—</small></div>
+<div class="pair"><span>积分 <b id="credits">—</b></span><span>重置卡 <b id="cards">—</b></span></div>
+<div class="row" title="开启气泡后，5小时或周额度剩余 20%、10% 和用尽时各提醒一次">额度提醒<button id="quotaAlerts" aria-label="额度提醒"></button></div>
+</section>
+<footer><button id="reset">重置位置</button><button id="done">完成</button></footer>
+</main>
+</body>
+</html>

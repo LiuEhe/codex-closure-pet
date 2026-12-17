@@ -6,7 +6,8 @@ directories:
   output: dist
 files:
   - build/**
-  - src/renderer/index.html
+  - "!build/*.png"
+  - src/renderer/**
   - assets/pet.js
   - assets.sha256
   - LICENSE

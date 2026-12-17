@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url'
 import { isRecord, parseAppearance, parsePoint, roundCoordinate } from './settings.js'
 import type { Point, Settings } from './settings.js'
 import type { PetView } from '../pet/types.js'
-import { page } from './resources.js'
+import { panelBounds, walkDistance } from './placement.js'
+import { page, settingsPage } from './resources.js'
 
 export function createPetWindow(settings: Settings, save: () => void, view: () => PetView,
-    log: (message: string) => void, forceCanvas: boolean, icon: NativeImage) {
+    log: (message: string) => void, forceCanvas: boolean, icon: NativeImage,
+    refreshQuota: () => void) {
   function dimensions(area: Rectangle) {
     const spriteWidth = Math.round(300 * settings.appearance.size)
     return {
@@ -66,6 +68,46 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (ready && !win.isDestroyed()) win.webContents.send(channel, value)
   }
 
+  let homeX = cachedBounds.x
+  let walk: { id: number; from: Rectangle; distance: number } | undefined
+  let serial = 0
+  let panel: BrowserWindow | undefined
+
+  function placePanel() {
+    if (!panel || panel.isDestroyed()) return
+    const bounds = win.getBounds()
+    panel.setBounds(panelBounds(screen.getDisplayMatching(bounds).workArea, bounds, settings.appearance.size))
+  }
+
+  function openSettings() {
+    if (win.isDestroyed()) return
+    win.showInactive()
+    if (panel) { panel.focus(); refreshQuota(); return }
+    walk = undefined
+    send('pet:panel', true)
+    const popup = new BrowserWindow({
+      parent: win, title: '桌宠设置', show: false, frame: false, transparent: true, hasShadow: false,
+      skipTaskbar: true, resizable: false, maximizable: false, fullscreenable: false,
+      alwaysOnTop: settings.alwaysOnTop,
+      webPreferences: { preload: fileURLToPath(new URL('../preload/panel.cjs', import.meta.url)),
+        contextIsolation: true, nodeIntegration: false, sandbox: true },
+    })
+    panel = popup
+    popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    popup.webContents.on('will-navigate', event => event.preventDefault())
+    popup.once('ready-to-show', () => { placePanel(); popup.show() })
+    popup.on('blur', () => popup.close())
+    popup.on('closed', () => { panel = undefined; send('pet:panel', false) })
+    void popup.loadURL(settingsPage).catch(() => {
+      log('设置面板加载失败')
+      if (!popup.isDestroyed()) popup.close()
+    })
+  }
+
+  function panelSend(channel: string, value: unknown) {
+    if (panel && !panel.isDestroyed()) panel.webContents.send(channel, value)
+  }
+
   function ignore() {
     const value = !capturing && !hit
     if (value === ignored) return
@@ -75,6 +117,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
 
   function remember() {
     const { x, y } = win.getBounds()
+    homeX = x
     settings.position = { x, y }
     save()
   }
@@ -118,8 +161,8 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     snapTimer = setInterval(() => {
       const fraction = Math.min(1, (Date.now() - started) / 220)
       const progress = 1 - (1 - fraction) ** 3
-      win.setPosition(roundCoordinate(from.x + (goal.x - from.x) * progress),
-        roundCoordinate(from.y + (goal.y - from.y) * progress))
+      win.setBounds({ ...goal, x: roundCoordinate(from.x + (goal.x - from.x) * progress),
+        y: roundCoordinate(from.y + (goal.y - from.y) * progress) })
       if (fraction < 1) return
       stopSnap()
       settle()
@@ -144,13 +187,23 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   function reflow() {
     stopSnap()
     if (offset) finishDrag(false)
+    walk = undefined
+    send('pet:cancel-motion')
     const current = win.getBounds()
+    const displacement = current.x - homeX
     // Keep the sprite at the bottom center of its window as the size changes.
     const size = dimensions(screen.getDisplayMatching(current).workArea)
-    win.setBounds(fit({ x: roundCoordinate(current.x + (current.width - size.width) / 2),
-      y: current.y + current.height - size.height }))
+    const home = fit({ x: roundCoordinate(homeX + (current.width - size.width) / 2),
+      y: current.y + current.height - size.height })
+    const area = screen.getDisplayMatching(home).workArea
+    const radius = Math.round(120 * settings.appearance.size)
+    const dx = Math.min(radius, Math.max(-radius, displacement))
+    win.setBounds({ ...home, x: Math.max(area.x, Math.min(area.x + area.width - home.width, home.x + dx)) })
     refreshBounds()
-    remember()
+    homeX = home.x
+    settings.position = { x: home.x, y: home.y }
+    save()
+    placePanel()
     send('pet:mirror', leftSide())
   }
 
@@ -166,8 +219,14 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   }
 
   const listeners: Array<[string, (event: IpcMainEvent, input: unknown) => void]> = []
+  function trustedPanel(event: IpcMainEvent | IpcMainInvokeEvent) {
+    return panel && !panel.isDestroyed() && event.sender === panel.webContents &&
+      event.senderFrame === panel.webContents.mainFrame && event.senderFrame?.url === settingsPage
+  }
   function listen(channel: string, handler: (input: unknown) => void) {
-    const callback = (event: IpcMainEvent, input: unknown) => { if (trusted(event)) handler(input) }
+    const callback = (event: IpcMainEvent, input: unknown) => {
+      if (channel.startsWith('panel:') ? trustedPanel(event) : trusted(event)) handler(input)
+    }
     listeners.push([channel, callback])
     ipcMain.on(channel, callback)
   }
@@ -183,19 +242,48 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     hit = value
     ignore()
   })
-  listen('pet:appearance', (value) => {
+  ipcMain.handle('pet:walk', event => {
+    if (!trusted(event) || !settings.appearance.walk || panel || offset || snapTimer || hit ||
+        !win.isVisible() || view().activity !== 'IDLE') return
+    const bounds = win.getBounds()
+    const area = screen.getDisplayMatching(bounds).workArea
+    const distance = walkDistance(area, bounds, homeX, settings.appearance.size)
+    if (!distance) return
+    walk = { id: ++serial, from: { ...bounds, ...dimensions(area) }, distance }
+    return { id: serial, distance }
+  })
+  listen('pet:step', input => {
+    if (!walk || !isRecord(input) || walk.id !== input.id || offset || panel || !win.isVisible()) return
+    const progress = input.progress
+    if (typeof progress !== 'number' || !(progress >= 0 && progress <= 1)) { walk = undefined; return }
+    if (view().activity !== 'IDLE') { walk = undefined; return }
+    // setPosition can round the window size up on every move at 125% DPI.
+    const x = roundCoordinate(walk.from.x + walk.distance * progress)
+    if (cachedBounds.x !== x) { win.setBounds({ ...walk.from, x }); refreshBounds() }
+    if (progress === 1) { walk = undefined; send('pet:mirror', leftSide()) }
+  })
+  listen('pet:open-settings', openSettings)
+  ipcMain.handle('panel:initialize', event => {
+    if (!trustedPanel(event)) throw new Error('Invalid renderer')
+    return settings.appearance
+  })
+  listen('panel:close', () => panel?.close())
+  listen('panel:refresh', refreshQuota)
+  listen('panel:appearance', (value) => {
     const next = parseAppearance(value)
     if (!next) return
     const resized = settings.appearance.size !== next.size
     settings.appearance = next
+    send('pet:appearance', next)
     if (resized) reflow()
     else save()
   })
-  listen('pet:reset', () => {
+  listen('panel:reset', () => {
     stopSnap()
     win.setBounds(fit())
     refreshBounds()
     remember()
+    placePanel()
     send('pet:mirror', leftSide())
   })
   listen('pet:drag', (input) => {
@@ -206,13 +294,15 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
       if (!anchor || anchor.x < 0 || anchor.y < 0 ||
           anchor.x >= cachedBounds.width || anchor.y >= cachedBounds.height) return
       stopSnap()
+      walk = undefined
       offset = anchor
       capturing = true
       ignore()
     } else if (phase === 'move' && offset) {
       const cursor = screen.getCursorScreenPoint()
       moved = true
-      win.setPosition(cursor.x - offset.x, cursor.y - offset.y)
+      win.setBounds({ ...dimensions(screen.getDisplayNearestPoint(cursor).workArea),
+        x: cursor.x - offset.x, y: cursor.y - offset.y })
       refreshBounds()
     } else if ((phase === 'end' || phase === 'cancel') && offset) finishDrag(phase === 'end')
   })
@@ -243,25 +333,27 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     load()
   })
   win.on('hide', () => {
+    panel?.close()
+    walk = undefined
+    send('pet:cancel-motion')
     if (offset) finishDrag(false)
     stopSnap()
     hit = false
     previousPointer = null
     send('pet:pointer', null)
     ignore()
-    remember()
   })
   win.once('ready-to-show', () => win.showInactive())
-  win.on('close', remember)
+  win.on('close', () => panel?.close())
   win.once('closed', () => {
     clearInterval(pointerTimer)
     stopSnap()
     screen.removeListener('display-removed', reflow)
     screen.removeListener('display-metrics-changed', reflow)
-    ipcMain.removeHandler('pet:initialize')
+    for (const key of ['pet:initialize', 'pet:walk', 'panel:initialize']) ipcMain.removeHandler(key)
     for (const [channel, listener] of listeners) ipcMain.removeListener(channel, listener)
   })
 
   load()
-  return { win, send }
+  return { win, send, openSettings, panelSend }
 }

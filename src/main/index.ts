@@ -9,6 +9,7 @@ import { PetStateMachine } from '../pet/state-machine.js'
 import { openBridge } from '../bridge/server.js'
 import type { Event } from '../bridge/events.js'
 import { prepareMaterialDirectory } from './material-setup.js'
+import { quotaAlerts } from '../codex/quota.js'
 import { createCodexMenu } from './codex-menu.js'
 
 const options = new Set(process.argv.slice(app.isPackaged ? 1 : 2))
@@ -60,7 +61,7 @@ async function start() {
   if (icon.isEmpty()) throw new Error('Cannot load the Closure Pet application icon')
 
   registerResources(materialRoot)
-  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon)
+  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon, () => void codexMenu.refresh())
   const { win, send } = desktop
   function publish() {
     const next = machine.view()
@@ -72,14 +73,24 @@ async function start() {
     machine.ingest(event)
     publish()
   }
-  const codexMenu = createCodexMenu(directory, app.isPackaged ? process.resourcesPath : app.getAppPath(), ingest)
-  const stateTimer = setInterval(publish, 150)
+  const codexMenu = createCodexMenu(directory, app.isPackaged ? process.resourcesPath : app.getAppPath(), ingest,
+    desktop.openSettings, state => {
+      desktop.panelSend('panel:quota', state)
+      if (!state.quota || state.loading || !settings.appearance.quotaAlerts || !settings.appearance.bubble) return
+      const history = settings.alerts ??= {}
+      const before = JSON.stringify(history)
+      for (const text of quotaAlerts(state.quota, history)) send('pet:alert', text)
+      if (before !== JSON.stringify(history)) save()
+    }, log)
+  const stateTimer = setInterval(publish, 60)
+  const firstQuota = setTimeout(() => void codexMenu.refresh(), 5000)
   let closing = false
   let closeBridge: (() => void) | undefined
   let retry: NodeJS.Timeout | undefined
   async function connectBridge() {
     try {
       closeBridge = await openBridge(join(directory, 'bridge.json'), (event) => {
+        if (event.kind === 'stop' || event.kind === 'start') log('Codex ' + event.kind + ' 投递 ' + (Date.now() - event.sentAt) + 'ms')
         ingest(event)
         codexMenu.observe(event)
       }, log)
@@ -127,7 +138,7 @@ async function start() {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示桌宠', click: show },
       { label: '隐藏桌宠', click: () => win.hide() },
-      { label: '桌宠设置', click: () => { win.show(); send('pet:open-settings') } },
+      { label: '桌宠设置', click: desktop.openSettings },
       { type: 'separator' },
       ...codexMenu.entries,
       { type: 'separator' },
@@ -163,6 +174,7 @@ async function start() {
   app.once('will-quit', () => {
     closing = true
     clearInterval(stateTimer)
+    clearTimeout(firstQuota)
     clearTimeout(demoTimer)
     clearTimeout(retry)
     codexMenu.close()

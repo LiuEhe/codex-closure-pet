@@ -9,6 +9,8 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true },
 }])
 
+export const settingsPage = 'pet://app/panel.html'
+
 const mime: Record<string, string> = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8',
   json: 'application/json', atlas: 'text/plain; charset=utf-8',
@@ -25,6 +27,7 @@ export function registerResources(materialRoot: string) {
     }
     let file: string
     if (url.pathname === '/index.html') file = join(root, 'src', 'renderer', 'index.html')
+    else if (url.pathname === '/panel.html' || url.pathname === '/panel.js') file = join(root, 'src', 'renderer', url.pathname.slice(1))
     else if (url.pathname === '/pet.js') file = join(root, 'assets', 'pet.js')
     else if (assets.test(url.pathname)) {
       file = join(materialRoot, url.pathname.slice('/assets/'.length))

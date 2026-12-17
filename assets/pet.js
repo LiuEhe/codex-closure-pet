@@ -26,7 +26,6 @@
 
   // ————————————————————— 设置 —————————————————————
   var settings = { mirror: 'auto', size: 1, bubble: true, opacity: 1, sound: true, volume: 0.7 }
-  function saveSettings() { api.appearance(settings) }
 
   // ————————————————————— DOM —————————————————————
   var host = document.createElement('div')
@@ -125,7 +124,6 @@
     host.style.left = pet.pos.x + 'px'
     host.style.top = pet.pos.y + 'px'
     if (bubbleShown) refreshBubble()
-    if (panelIsOpen()) placePanel()
   }
 
   function setFlipped(next) {
@@ -197,7 +195,6 @@
   // ————————————————————— 播放（分层）—————————————————————
   // overlay（一次性覆盖） > work（思考/输出） > base（Idle / Sad_Idle）
   var layers = { base: 'Idle', work: null, overlay: null }
-  var talkLock = false      // Talk 播放中：状态切换被挂起，强制播完
 
   function desiredName() {
     return layers.overlay || layers.work || layers.base
@@ -206,7 +203,6 @@
   function playLoop(name, force) {
     if (!pet.state) return
     if (pet.current === name && !force) return
-    if (name !== 'Talk') talkLock = false
     pet.current = name
     pet.segment = null
     pet.pingpong = null
@@ -280,26 +276,21 @@
   function syncAnimation(force) {
     if (!pet.state) return
     var want = desiredName()
-    // Talk 期间**强制播完**：状态变化先挂起，等这一遍说完再切
-    if (talkLock && want !== 'Talk') return
     if (!force && pet.current === want) return
     startAnimation(want)
   }
 
   // Talk 是"表演型"动画：播完一遍再从头播，不在最后一帧硬接第一帧。
-  // 并且在播放期间锁住状态切换（talkLock），避免输出中断/工具事件把它掐断。
   function playTalkOnce() {
     if (!pet.state) return null
     pet.current = 'Talk'
     pet.segment = null
     pet.pingpong = null
-    talkLock = true
     var entry = pet.state.setAnimation(0, 'Talk', false)
-    if (!entry) { talkLock = false; syncAnimation(true); return null }
+    if (!entry) return null
     entry.listener = {
       complete: function (trackEntry) {
         if (trackEntry && trackEntry.animation && trackEntry.animation.name !== 'Talk') return
-        talkLock = false
         if (layers.work === 'Talk') { playTalkOnce(); return } // 还在输出 → 再完整播一遍
         syncAnimation(true)
       },
@@ -315,12 +306,11 @@
     return { from: cut, to: d }
   }
 
-  function playSegment() {
+  function playSegment(autonomous) {
     if (!pet.state) return null
-    audioEnsure() // 用户手势里顺手解锁音频
+    if (!autonomous) audioEnsure()
     // 用户点击是显式意图：允许打断 Talk
-    talkLock = false
-    playSound('click')
+    if (!autonomous) playSound('click')
     var index = Math.random() < 0.5 ? 0 : 1
     var range = segmentRange(index)
     pet.current = 'Interact'
@@ -330,7 +320,7 @@
     if (!entry) { layers.overlay = null; syncAnimation(true); return null }
     entry.trackTime = range.from
     entry.animationLast = range.from
-    pet.segment = { entry: entry, to: range.to, index: index }
+    pet.segment = { entry: entry, to: range.to, index: index, autonomous: !!autonomous }
     log('segment', index === 0 ? 'A' : 'B', range.from.toFixed(2) + '-' + range.to.toFixed(2) + 's')
     return entry
   }
@@ -371,11 +361,17 @@
   var frameAcc = 0
 
   function isIdleNow() {
-    return !layers.overlay && !layers.work && !pet.segment && !pet.pingpong && !drag && !talkLock
+    return !motion && !layers.overlay && !layers.work && !pet.segment && !pet.pingpong && !drag
   }
 
   function advancePose(dt) {
     renderFeedback()
+    idleActions()
+    // Restore unkeyed targets before applying Spine. Offsets never accumulate.
+    for (var saved of restoreBones) {
+      saved[0].x = saved[1]; saved[0].y = saved[2]; saved[0].rotation = saved[3]
+    }
+    restoreBones.length = 0
     pet.state.update(dt)
     // 思考循环：手动推相位（entry.timeScale 已置 0，update 不会自己走）
     if (pet.think && pet.current === 'Special_B') {
@@ -411,6 +407,7 @@
       if (ppEntry) ppEntry.trackTime = pp.phase
     }
     pet.state.apply(pet.skeleton)
+    stepPose(dt)
     pet.skeleton.updateWorldTransform()
 
     if (pet.segment && pet.segment.entry.trackTime >= pet.segment.to) endSegment()
@@ -476,218 +473,103 @@
     pet.lastTime = 0
   }
 
-  // ————————————————————— 设置面板 —————————————————————
-  var panel = null
-  function panelIsOpen() { return !!(panel && panel.style.display === 'block') }
-
-  function buildPanel() {
-    panel = document.createElement('div')
-    panel.id = 'closure-pet-settings'
-    panel.style.cssText = [
-      'position:fixed', 'z-index:2147482001', 'display:none',
-      'pointer-events:auto', 'min-width:196px', 'padding:10px 12px',
-      'border-radius:10px', 'font:12px/1.6 ui-sans-serif,system-ui,"Microsoft YaHei",sans-serif',
-      'background:rgba(26,28,36,.97)', 'color:#e7eaf3',
-      'border:1px solid rgba(255,255,255,.14)', 'max-height:calc(100vh - 36px);overflow:auto',
-      'box-shadow:0 10px 30px rgba(0,0,0,.45)',
-    ].join(';')
-
-    function row(label) {
-      var el = document.createElement('div')
-      el.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0'
-      var name = document.createElement('span')
-      name.textContent = label
-      name.style.cssText = 'color:#aab2c8'
-      el.appendChild(name)
-      panel.appendChild(el)
-      return el
+  // Movement follows the same phase as the feet. Each planted foot holds its
+  // screen-space contact point as the window advances underneath the rig.
+  var panelOpen = false
+  var motion = null
+  var motionEpoch = 0
+  var nextIdle = 0
+  var restoreBones = []
+  function scheduleIdle() { nextIdle = Date.now() + 60000 + Math.random() * 120000 }
+  function nearPet() {
+    if (!pointer || !pet.pos) return false
+    var rect = canvas.getBoundingClientRect()
+    return pointer.x >= rect.left - 10 && pointer.x <= rect.right + 10 &&
+      pointer.y >= rect.top - 10 && pointer.y <= rect.bottom + 10
+  }
+  function cancelMotion() {
+    motionEpoch++
+    if (motion) {
+      api.step(motion.id, -1)
+      motion = null
+      resolveFlip()
     }
-
-    // 镜像
-    var mirrorRow = row('镜像')
-    var segBox = document.createElement('span')
-    segBox.style.cssText = 'display:inline-flex;border:1px solid rgba(255,255,255,.18);border-radius:7px;overflow:hidden'
-    var mirrorButtons = {}
-    ;[['auto', '自动'], ['always', '始终'], ['never', '不镜像']].forEach(function (pair) {
-      var btn = document.createElement('button')
-      btn.textContent = pair[1]
-      btn.dataset.value = pair[0]
-      btn.style.cssText = 'padding:3px 9px;border:0;background:transparent;color:#cfd6e6;font:inherit;cursor:pointer'
-      btn.addEventListener('click', function () {
-        settings.mirror = pair[0]
-        saveSettings()
-        resolveFlip()
-        syncMirrorButtons()
-      })
-      mirrorButtons[pair[0]] = btn
-      segBox.appendChild(btn)
-    })
-    mirrorRow.appendChild(segBox)
-    function syncMirrorButtons() {
-      Object.keys(mirrorButtons).forEach(function (k) {
-        var on = settings.mirror === k
-        mirrorButtons[k].style.background = on ? 'rgba(125,134,255,.85)' : 'transparent'
-        mirrorButtons[k].style.color = on ? '#fff' : '#cfd6e6'
-      })
+    if (pet.segment?.autonomous) endSegment()
+    scheduleIdle()
+  }
+  function blocked() {
+    return document.hidden || panelOpen || drag || nearPet() || latestView.activity !== 'IDLE' ||
+      deferredFeedback || (layers.overlay && !pet.segment?.autonomous)
+  }
+  async function wander() {
+    scheduleIdle()
+    if (!settings.walk && !settings.interact) return
+    if (settings.interact && (!settings.walk || Math.random() < 0.42)) {
+      playSegment(true)
+      return
     }
-
-    // 大小
-    var sizeRow = row('大小')
-    var sizeWrap = document.createElement('span')
-    sizeWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var slider = document.createElement('input')
-    slider.type = 'range'
-    slider.min = String(SIZE_MIN)
-    slider.max = String(SIZE_MAX)
-    slider.step = '0.05'
-    slider.value = String(settings.size)
-    slider.style.cssText = 'width:96px;accent-color:#7d86ff;cursor:pointer'
-    var sizeText = document.createElement('span')
-    sizeText.style.cssText = 'width:34px;text-align:right;color:#cfd6e6'
-    sizeText.textContent = Math.round(settings.size * 100) + '%'
-    var saveTimer = 0
-    slider.addEventListener('input', function () {
-      settings.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, Number(slider.value) || 1))
-      sizeText.textContent = Math.round(settings.size * 100) + '%'
-      layout()
-      clearTimeout(saveTimer)
-      saveTimer = setTimeout(saveSettings, 250)
-    })
-    sizeWrap.appendChild(slider)
-    sizeWrap.appendChild(sizeText)
-    sizeRow.appendChild(sizeWrap)
-
-    // 气泡开关
-    var bubbleRow = row('气泡')
-    var bubbleBtn = document.createElement('button')
-    bubbleBtn.style.cssText = 'padding:3px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-      'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-    function syncBubbleBtn() {
-      bubbleBtn.textContent = settings.bubble ? '开' : '关'
-      bubbleBtn.style.background = settings.bubble ? 'rgba(125,134,255,.85)' : 'rgba(255,255,255,.06)'
-      bubbleBtn.style.color = settings.bubble ? '#fff' : '#dfe4f0'
-    }
-    bubbleBtn.addEventListener('click', function () {
-      settings.bubble = !settings.bubble
-      syncBubbleBtn()
-      saveSettings(true)
-      if (!settings.bubble) hideBubble()
-    })
-    syncBubbleBtn()
-    bubbleRow.appendChild(bubbleBtn)
-
-    // 透明度
-    var opaRow = row('透明度')
-    var opaWrap = document.createElement('span')
-    opaWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var opaSlider = document.createElement('input')
-    opaSlider.type = 'range'
-    opaSlider.min = '0.3'
-    opaSlider.max = '1'
-    opaSlider.step = '0.05'
-    opaSlider.value = String(settings.opacity)
-    opaSlider.style.cssText = 'width:96px;accent-color:#7d86ff;cursor:pointer'
-    var opaText = document.createElement('span')
-    opaText.style.cssText = 'width:38px;text-align:right;color:#cfd6e6'
-    opaText.textContent = Math.round(settings.opacity * 100) + '%'
-    opaSlider.addEventListener('input', function () {
-      settings.opacity = Math.min(1, Math.max(0.3, Number(opaSlider.value) || 1))
-      opaText.textContent = Math.round(settings.opacity * 100) + '%'
-      applyOpacity()
-      saveSettings(false)
-    })
-    opaWrap.appendChild(opaSlider)
-    opaWrap.appendChild(opaText)
-    opaRow.appendChild(opaWrap)
-
-    // 音效：开关 + 音量
-    var soundRow = row('音效')
-    var soundWrap = document.createElement('span')
-    soundWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var soundBtn = document.createElement('button')
-    soundBtn.style.cssText = 'padding:3px 9px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-      'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-    function syncSoundBtn() {
-      soundBtn.textContent = settings.sound ? '开' : '关'
-      soundBtn.style.background = settings.sound ? 'rgba(125,134,255,.85)' : 'rgba(255,255,255,.06)'
-      soundBtn.style.color = settings.sound ? '#fff' : '#dfe4f0'
-    }
-    soundBtn.addEventListener('click', function () {
-      settings.sound = !settings.sound
-      syncSoundBtn()
-      saveSettings(true)
-      if (settings.sound) { audioEnsure(); loadSounds(); playSound('click') }
-    })
-    syncSoundBtn()
-    var volSlider = document.createElement('input')
-    volSlider.type = 'range'
-    volSlider.min = '0'
-    volSlider.max = '1'
-    volSlider.step = '0.05'
-    volSlider.value = String(settings.volume)
-    volSlider.style.cssText = 'width:74px;accent-color:#7d86ff;cursor:pointer'
-    var volText = document.createElement('span')
-    volText.style.cssText = 'width:34px;text-align:right;color:#cfd6e6'
-    volText.textContent = Math.round(settings.volume * 100) + '%'
-    volSlider.addEventListener('input', function () {
-      settings.volume = Math.min(1, Math.max(0, Number(volSlider.value) || 0))
-      volText.textContent = Math.round(settings.volume * 100) + '%'
-      saveSettings(false)
-    })
-    volSlider.addEventListener('change', function () { if (settings.sound) { audioEnsure(); playSound('click') } })
-    soundWrap.appendChild(soundBtn)
-    soundWrap.appendChild(volSlider)
-    soundWrap.appendChild(volText)
-    soundRow.appendChild(soundWrap)
-
-    // 操作
-    var actions = document.createElement('div')
-    actions.style.cssText = 'display:flex;gap:8px;margin-top:9px'
-    function action(label, fn) {
-      var b = document.createElement('button')
-      b.textContent = label
-      b.style.cssText = 'flex:1;padding:5px 8px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-        'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-      b.addEventListener('click', fn)
-      actions.appendChild(b)
-    }
-    action('重置位置', function () { resetPosition() })
-    action('完成', function () { closePanel() })
-    panel.appendChild(actions)
-
-    document.body.appendChild(panel)
-    syncMirrorButtons()
-    return { syncMirrorButtons: syncMirrorButtons, slider: slider, sizeText: sizeText }
+    var epoch = ++motionEpoch
+    var route = await api.walk().catch(function () { return null })
+    if (!route || epoch !== motionEpoch || blocked() || !settings.walk) return
+    var scale = host.offsetWidth / (FRAME.w * FRAMING)
+    var travel = Math.abs(route.distance) / scale
+    var steps = Math.max(2, Math.round(travel / 15)) + 1
+    var flip = settings.mirror === 'auto' ? route.distance > 0 : pet.flipped
+    var turning = flip !== pet.flipped
+    setFlipped(flip)
+    motion = { id: route.id, steps: steps, time: turning ? -0.30 : 0,
+      stride: Math.sign(route.distance) * (flip ? -1 : 1) * travel / (steps - 1) }
+  }
+  function offsetBone(name, x, y, rotation) {
+    var bone = pet.skeleton.findBone(name)
+    if (!bone) return
+    restoreBones.push([bone, bone.x, bone.y, bone.rotation])
+    bone.x += x
+    bone.y += y
+    bone.rotation += rotation
+  }
+  function stepPose(dt) {
+    if (!motion) return
+    motion.time += dt
+    if (motion.time <= 0) return
+    var n = motion.steps
+    var t = Math.min(n, motion.time / 0.34)
+    var k = Math.min(n - 1, Math.floor(t))
+    var f = t - k
+    var root = k === 0 ? f * f / 2 : k === n - 1 ? n - 1 - (1 - f) ** 2 / 2 : t - 0.5
+    var swing = f * f * (3 - 2 * f)
+    var lift = Math.sin(Math.PI * f) ** 2
+    var dir = k % 2 ? -1 : 1
+    var stride = motion.stride
+    var foot = Math.max(0, k - 1) * (1 - swing) + Math.min(n - 1, k + 1) * swing
+    offsetBone(dir > 0 ? 'HM_L_Foot_ik' : 'HM_R_Foot_ik', (foot - root) * stride, 9 * lift, 0)
+    offsetBone(dir > 0 ? 'HM_R_Foot_ik' : 'HM_L_Foot_ik', (k - root) * stride, 0, 0)
+    var weight = Math.sin(t * Math.PI)
+    offsetBone('HM_Hip', 2 * weight, 1.8 * lift, -1.3 * weight)
+    offsetBone('HM_Body', 0, 0, 0.9 * weight)
+    offsetBone('HM_L_Arm_Root', 0, 0, 3 * weight)
+    offsetBone('HM_R_Arm_Root', 0, 0, -3 * weight)
+    api.step(motion.id, root / (n - 1))
+    if (t === n) { motion = null; scheduleIdle() }
   }
 
-  var panelApi = null
-  function openPanel() {
-    if (!panel) panelApi = buildPanel()
-    if (panelApi) {
-      panelApi.slider.value = String(settings.size)
-      panelApi.sizeText.textContent = Math.round(settings.size * 100) + '%'
-      panelApi.syncMirrorButtons()
+  var alertQueue = []
+  function idleActions() {
+    if (blocked()) {
+      if (motion || pet.segment?.autonomous) cancelMotion()
+      return
     }
-    panel.style.display = 'block'
-    placePanel()
-    updateHit()
-  }
-
-  function placePanel() {
-    panel.style.left = Math.max(6, Math.round((window.innerWidth - panel.offsetWidth) / 2)) + 'px'
-    panel.style.top = Math.max(6, pet.pos.y - panel.offsetHeight - 8) + 'px'
-  }
-
-  function closePanel() {
-    if (panel) panel.style.display = 'none'
-    updateHit()
+    if (!motion && !pet.segment && !bubbleShown && alertQueue.length && settings.quotaAlerts && settings.bubble) {
+      showBubble(alertQueue.shift(), 4800)
+      return
+    }
+    if (!motion && !pet.segment && !bubbleShown && Date.now() >= nextIdle) void wander()
   }
 
   // 主进程采样桌面鼠标坐标。窗口穿透时也能在鼠标进入角色像素时恢复命中。
   function updateHit(local) {
     var p = local || pointer
-    var overPanel = p && panelIsOpen() && contains(panel.getBoundingClientRect(), p)
-    var hit = !!(drag || (p && (overPanel || hitTest(p.x, p.y))))
+    var hit = !!(drag || (p && hitTest(p.x, p.y)))
     if (hit === lastHit) return
     lastHit = hit
     api.hit(hit)
@@ -699,10 +581,10 @@
 
   var drag = null
   window.addEventListener('pointerdown', function (event) {
-    if (phase !== 'running' || event.button !== 0 || (panel && panel.contains(event.target))) return
-    if (!hitTest(event.clientX, event.clientY)) { closePanel(); return }
+    if (phase !== 'running' || event.button !== 0) return
+    if (!hitTest(event.clientX, event.clientY)) return
     event.preventDefault()
-    if (panelIsOpen()) { closePanel(); return }
+    cancelMotion()
     drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false }
     document.body.setPointerCapture(event.pointerId)
     api.drag('start', { x: event.clientX, y: event.clientY })
@@ -760,10 +642,7 @@
   window.addEventListener('blur', cancelDrag)
   document.addEventListener('contextmenu', function (event) {
     event.preventDefault()
-    if (phase === 'running' && hitTest(event.clientX, event.clientY)) openPanel()
-  })
-  document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && panelIsOpen()) closePanel()
+    if (phase === 'running' && hitTest(event.clientX, event.clientY)) api.openSettings()
   })
   window.addEventListener('resize', function () { layout() })
   function watchDpi() {
@@ -774,6 +653,7 @@
   document.addEventListener('visibilitychange', function () {
     if (phase !== 'running') return
     if (document.hidden) {
+      cancelMotion()
       cancelDrag()
       lastHit = false
       stop()
@@ -783,7 +663,6 @@
     }
   })
 
-  function resetPosition() { api.reset() }
 
   // ————————————————————— 音效 —————————————————————
   // 音频取自游戏内 autochess 皮肤的 UI 音效（无人声），转成 56k Opus。
@@ -1122,7 +1001,7 @@
   }
 
   function renderFeedback() {
-    if (!deferredFeedback || latestView.activity !== 'IDLE' || drag || talkLock || layers.overlay || document.hidden) return
+    if (!deferredFeedback || latestView.activity !== 'IDLE' || drag || layers.overlay || document.hidden) return
     var feedback = deferredFeedback
     deferredFeedback = null
     if (feedback.expiresAt <= Date.now()) return
@@ -1136,6 +1015,7 @@
 
   function applyView(view) {
     latestView = view
+    if (view.activity !== 'IDLE' || view.feedback) cancelMotion()
     if (phase !== 'running' || drag) return
     var prior = displayedActivity
     displayedActivity = view.activity
@@ -1181,7 +1061,18 @@
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
       api.onPointer(function (point) { pointer = point; updateHit() })
       api.onMirror(function (left) { displayLeft = left; resolveFlip() })
-      api.onSettings(function () { if (phase === 'running') openPanel() })
+      api.onCancelMotion(cancelMotion)
+      api.onPanel(function (open) { panelOpen = open; cancelMotion() })
+      api.onAppearance(function (value) {
+        var preview = value.sound && !settings.sound
+        Object.assign(settings, value)
+        if (!settings.bubble) hideBubble()
+        if (!settings.quotaAlerts || !settings.bubble) alertQueue.length = 0
+        if (preview) { audioEnsure(); loadSounds(); playSound('click') }
+        layout(); resolveFlip(); applyOpacity()
+      })
+      api.onAlert(function (text) { if (settings.bubble && settings.quotaAlerts) alertQueue.push(text) })
+      scheduleIdle()
       var initial = await api.initialize()
       Object.assign(settings, initial.appearance)
       displayLeft = initial.left
@@ -1240,17 +1131,17 @@
       var stateData = new spine.AnimationStateData(data)
       var names = data.animations.map(function (a) { return a.name })
       // Idle / 工作层 / 基础层之间互相切换用 0.18s；Interact 单独处理（进入 0、返回 INTERACT_MIX）
-      var motion = ['Idle', 'Special_B', 'Talk', 'Happy', 'Sad_Begin', 'Sad_Idle', 'Special_A']
+      var clips = ['Idle', 'Special_B', 'Talk', 'Happy', 'Sad_Begin', 'Sad_Idle', 'Special_A']
         .filter(function (n) { return names.indexOf(n) >= 0 })
-      for (var i = 0; i < motion.length; i++) {
-        for (var j = i + 1; j < motion.length; j++) {
-          stateData.setMix(motion[i], motion[j], 0.18)
-          stateData.setMix(motion[j], motion[i], 0.18)
+      for (var i = 0; i < clips.length; i++) {
+        for (var j = i + 1; j < clips.length; j++) {
+          stateData.setMix(clips[i], clips[j], 0.18)
+          stateData.setMix(clips[j], clips[i], 0.18)
         }
       }
       stateData.setMix('Idle', 'Interact', 0)
       stateData.setMix('Interact', 'Idle', INTERACT_MIX)
-      motion.forEach(function (n) {
+      clips.forEach(function (n) {
         stateData.setMix('Interact', n, 0.16)
         stateData.setMix(n, 'Interact', 0.16)
       })
@@ -1284,6 +1175,8 @@
         get phase() { return phase },
         get mode() { return pet.mode },
         get animation() { return pet.current },
+        get walking() { return !!motion },
+        get flipped() { return pet.flipped },
         get frames() { return pet.frames },
         get activity() { return latestView.activity },
         get feedback() { return latestView.feedback?.kind },
