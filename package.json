@@ -1,7 +1,7 @@
 {
   "name": "codex-closure-pet",
   "productName": "Codex Closure Pet",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Windows 和 macOS 上与 Codex 联动的可露希尔桌宠",
   "private": true,
   "type": "module",
