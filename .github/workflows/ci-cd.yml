@@ -1,0 +1,134 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Test and build · ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: windows-x64
+            command: dist:win
+            suffix: x64-Setup.exe
+          - os: macos-15
+            target: macos-arm64
+            command: dist:mac
+            suffix: mac-arm64.dmg
+          - os: macos-15-intel
+            target: macos-x64
+            command: dist:mac
+            suffix: mac-x64.dmg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.x'
+          cache: npm
+
+      - name: Check version and native architecture
+        id: package
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match package.json (v$version)"
+            exit 1
+          fi
+          target='${{ matrix.target }}'
+          if [[ "$(node -p 'process.arch')" != "${target##*-}" ]]; then
+            echo "::error::Expected the native architecture for $target"
+            exit 1
+          fi
+          echo "installer=dist/Codex-Closure-Pet-$version-${{ matrix.suffix }}" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci
+      - name: Compile, test and verify original materials
+        run: npm test
+
+      - name: Test import fallback and Canvas rendering
+        run: node tests/run-electron.mjs --first-run --canvas
+
+      - name: Test settings, movement, dragging and Codex feedback
+        run: node tests/run-electron.mjs --upgrade --drag
+
+      - name: Test reminders and timers
+        run: node tests/run-electron.mjs --timers
+
+      - name: Build installer with bundled materials
+        if: github.event_name != 'pull_request'
+        run: npm run ${{ matrix.command }}
+
+      - name: Verify packaged first launch and plugin
+        if: github.event_name != 'pull_request'
+        run: node tests/run-electron.mjs --first-run --asar
+
+      - name: Save verified installer
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.target }}
+          path: ${{ steps.package.outputs.installer }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+
+      - name: Check all installers and publish the existing tag
+        working-directory: installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          files=(
+            "Codex-Closure-Pet-$version-x64-Setup.exe"
+            "Codex-Closure-Pet-$version-mac-arm64.dmg"
+            "Codex-Closure-Pet-$version-mac-x64.dmg"
+          )
+          for file in "${files[@]}"; do
+            test -s "$file" || { echo "::error::Missing installer: $file"; exit 1; }
+          done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          flags=()
+          if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "可露希尔桌宠 $GITHUB_REF_NAME" \
+            --notes "安装包已内置角色素材和 Codex 插件。Windows 版未签名，macOS 版未经公证。校验值见 SHA256SUMS.txt。" \
+            "${flags[@]}" "${files[@]}" SHA256SUMS.txt

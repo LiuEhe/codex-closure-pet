@@ -6,16 +6,21 @@
 
 **使用指南**　[安装与操作](#安装与操作) · [提醒](#提醒) · [番茄钟](#番茄钟) · [Codex 联动](#codex-联动) · [额度查询](#额度查询) · [状态与动画截图](#状态与动画截图) · [备份与卸载](#备份与卸载)
 
-**开发与维护**　[开发启动](#开发启动) · [插件与事件](#插件与事件) · [素材授权](#素材授权)
+**开发与维护**　[开发启动](#开发启动) · [插件与事件](#插件与事件) · [持续集成与发布](#持续集成与发布) · [素材授权](#素材授权)
 
 ## 安装与操作
 
-Windows 的桌宠图标位于系统托盘，macOS 的桌宠图标位于顶部菜单栏，以下统称「托盘」。升级前请从托盘退出旧版。升级后会保留外观、手动位置和提醒数据。
+从 [GitHub Releases 下载最新版本](https://github.com/LiuEhe/codex-closure-pet/releases/latest)。安装包已内置角色模型、贴图、音效和 Codex 插件，安装后即可离线使用。需要联动时，按 [Codex 联动](#codex-联动) 连接本机 Codex。
 
 | 平台 | 安装方法 |
 |---|---|
-| Windows | 运行 `Codex-Closure-Pet-1.2.1-x64-Setup.exe`。默认构建未签名，请确认文件来源。 |
-| macOS | 打开与芯片架构匹配的 DMG，将应用拖入「应用程序」。本地构建采用临时签名，未经 Apple 公证。 |
+| Windows x64 | 运行以 `-x64-Setup.exe` 结尾的安装程序。 |
+| macOS Apple Silicon | 打开以 `-mac-arm64.dmg` 结尾的镜像，将应用拖入「应用程序」。 |
+| macOS Intel | 打开以 `-mac-x64.dmg` 结尾的镜像，将应用拖入「应用程序」。 |
+
+Windows 安装包未签名，macOS 应用采用临时签名，未经 Apple 公证。安装前可对照发布页的 `SHA256SUMS.txt` 核对文件。Windows 使用 `Get-FileHash <文件路径> -Algorithm SHA256`，macOS 使用 `shasum -a 256 <文件路径>`。
+
+Windows 的桌宠图标位于系统托盘，macOS 的桌宠图标位于顶部菜单栏，以下统称「托盘」。升级前请从托盘退出旧版。升级后会保留外观、手动位置和提醒数据。
 
 **右键单击角色**，打开「桌宠」「提醒」「番茄钟」三个标签页。托盘菜单提供显示、隐藏、置顶、开机启动、退出及各功能的快捷入口。
 
@@ -281,7 +286,20 @@ if (Test-Path -LiteralPath $codexConfig) {
 
 </details>
 
+## 持续集成与发布
+
+[GitHub Actions](https://github.com/LiuEhe/codex-closure-pet/actions/workflows/ci-cd.yml) 在 Windows x64、macOS Apple Silicon 和 macOS Intel 上分别运行[构建流程](.github/workflows/ci-cd.yml)。
+
+| 触发方式 | 检查与交付 |
+|---|---|
+| 向 `main` 提交拉取请求 | 编译、单元测试、原始素材校验和 Electron 功能测试。 |
+| 推送到 `main` 或手动运行 | 通过上述检查后打包，在空用户目录验证内置素材、插件和首次启动。安装包在 Actions 保留 7 天。 |
+| 推送 `v` 开头的版本标签 | 重新构建并验证。三份安装包全部通过后，发布到 GitHub Releases，同时提供 `SHA256SUMS.txt`。 |
+
+发布前同步更新 `package.json`、`package-lock.json` 和文档版本，确认 `main` 的目标提交已通过检查。对该提交创建并推送与 `package.json` 一致的版本标签，如 `v1.2.1`。标签与版本号不匹配时构建会停止，带预发布后缀的版本会标记为预发布。
+
 ## 素材授权
 
-​    ***《明日方舟》可露希尔 Spine 模型、贴图、音效：版权归上海鹰角网络；另外[可露希尔 Spine模型](https://github.com/fengshiyangrouguan/dsh-closure-skin) 为B站up主fengshiyangrouguan作品*** 。
-​    项目代码采用 [MIT 许可](LICENSE)。角色素材及第三方运行库适用各自的许可条款。含受限素材的安装包仅供个人本机使用，请勿公开分发受限素材。详见 [NOTICE.md](NOTICE.md)。
+《明日方舟》可露希尔角色、贴图及音效版权归上海鹰角网络。[可露希尔 Spine 模型](https://github.com/fengshiyangrouguan/dsh-closure-skin) 为 B 站 UP 主 fengshiyangrouguan 的作品。
+
+项目代码采用 [MIT 许可](LICENSE)。项目维护者确认已获授权，可随本桌宠的完整安装包公开分发模型、贴图和音效。角色素材及第三方运行库适用各自的许可条款，详见 [NOTICE.md](NOTICE.md)。

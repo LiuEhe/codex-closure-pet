@@ -81,7 +81,17 @@ async function smoke() {
   if (packagedArchive) {
     assert.equal(selections, 0)
     await assert.rejects(readdir(join(scratch, 'assets')), { code: 'ENOENT' })
-    console.log('Packaged first launch rendered the bundled assets without prompting or copying them')
+    const version = async dir => JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).version
+    assert.equal(await version(appRoot), await version(root), 'packaged version must match package.json')
+    for (const file of [
+      'assets.sha256', 'NOTICE.md', 'LICENSE',
+      'codex-plugin/.codex-plugin/plugin.json', 'codex-plugin/hooks/hooks.json',
+      'codex-plugin/hooks/send.cjs', 'scripts/marketplace.json',
+    ]) {
+      const base = file.includes('/') ? packagedResources : appRoot
+      assert.deepEqual(await readFile(join(base, file)), await readFile(join(root, file)), file)
+    }
+    console.log('Packaged version, plugin and notices verified. Bundled assets rendered without an import prompt.')
   } else if (firstRun) {
     assert.equal(selections, 2)
     assert.equal(invalidSelections, 1)
