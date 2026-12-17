@@ -1,7 +1,7 @@
 {
   "name": "codex-closure-pet",
   "productName": "Codex Closure Pet",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Windows 和 macOS 上与 Codex 联动的可露希尔桌宠",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node --check assets/pet.js && node --check src/renderer/panel.js",
+    "build": "tsc -p tsconfig.json && node --check assets/pet.js && node --check src/renderer/panel.js && node --check src/renderer/timers.js",
     "start": "npm run build && electron .",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:electron": "npm run build && node tests/run-electron.mjs",

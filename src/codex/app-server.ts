@@ -112,7 +112,7 @@ export function createConnection(executable: string, cwd: string, stream?: Strea
     child.stdin.write(JSON.stringify({ id: requestId, method, params }) + '\n')
   })
 
-  const ready = call('initialize', { clientInfo: { name: 'codex_closure_pet', version: '1.1.0' } }).then(() => {
+  const ready = call('initialize', { clientInfo: { name: 'codex_closure_pet', version: '1.2.0' } }).then(() => {
     child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n')
     return call
   })
