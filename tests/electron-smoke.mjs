@@ -329,7 +329,14 @@ async function smoke() {
       // This keeps actual desktop focus/capture outside the deterministic geometry test.
       await js(`window.closurePet.hit(true); window.closurePet.drag('start', ${JSON.stringify(clickAt)});`)
       await until(() => actions.filter((action) => action === 'start').length === 2, 'native drag begins')
-      const delta = { x: -65, y: -45 }
+      // Keep the 100% sprite's anchor in the outer quarter of both axes,
+      // even on small runner desktops with a menu bar or taskbar.
+      const area = screen.getDisplayMatching(from).workArea
+      const delta = {
+        x: -Math.min(65, Math.floor(area.width / 4 - from.width / 2 - 16)),
+        y: -Math.min(45, Math.floor(area.height / 4 - 126 - 16)),
+      }
+      assert.ok(delta.x < 0 && delta.y < 0, 'room for a two-axis drag inside the snap zone')
       cursor = { x: cursor.x + delta.x, y: cursor.y + delta.y }
       await js("window.closurePet.drag('move')")
       await until(() => {
@@ -341,6 +348,7 @@ async function smoke() {
       await pause(350)
       assert.notEqual((await inspect()).trackTime, held.trackTime, 'keep playing the pose during a drag')
       assert.equal(win.getBounds().x, from.x + delta.x, 'do not snap while the left button remains down')
+      assert.equal(win.getBounds().y, from.y + delta.y, 'do not snap vertically before release')
       const positions = [win.getPosition()]
       const recordPosition = () => positions.push(win.getPosition())
       win.on('move', recordPosition)
