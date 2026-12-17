@@ -8,6 +8,9 @@ export interface PetAppearance {
   opacity: number
   sound: boolean
   volume: number
+  walk: boolean
+  interact: boolean
+  quotaAlerts: boolean
 }
 
 export interface Point { x: number; y: number }
@@ -22,10 +25,12 @@ export interface Settings {
   position?: Point
   alwaysOnTop: boolean
   autoStart: boolean
+  alerts?: Record<string, { level: number; resetsAt?: number }>
 }
 
 const defaults: PetAppearance = {
   mirror: 'auto', size: 1, bubble: true, opacity: 1, sound: true, volume: 0.7,
+  walk: true, interact: true, quotaAlerts: true,
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -42,12 +47,24 @@ export function parseAppearance(value: unknown): PetAppearance | undefined {
   if ((mirror !== 'auto' && mirror !== 'always' && mirror !== 'never') ||
       !within(size, 0.6, 2) || !within(opacity, 0.3, 1) || !within(volume, 0, 1) ||
       typeof bubble !== 'boolean' || typeof sound !== 'boolean') return
-  return { mirror, size, bubble, opacity, sound, volume }
+  return { mirror, size, bubble, opacity, sound, volume,
+    walk: value.walk !== false, interact: value.interact !== false, quotaAlerts: value.quotaAlerts !== false }
 }
 
 export function parsePoint(value: unknown): Point | undefined {
   if (!isRecord(value) || !within(value.x, -100000, 100000) || !within(value.y, -100000, 100000)) return
   return { x: roundCoordinate(value.x), y: roundCoordinate(value.y) }
+}
+
+function parseAlerts(value: unknown): Settings['alerts'] {
+  const alerts: NonNullable<Settings['alerts']> = {}
+  if (isRecord(value)) for (const period of ['300', '10080']) {
+    const item = value[period]
+    if (isRecord(item) && within(item.level, 0, 20)) {
+      alerts[period] = { level: item.level, resetsAt: typeof item.resetsAt === 'number' ? item.resetsAt : undefined }
+    }
+  }
+  return alerts
 }
 
 export function loadSettings(file: string, log: (message: string) => void): Settings {
@@ -58,6 +75,7 @@ export function loadSettings(file: string, log: (message: string) => void): Sett
     return {
       appearance: parseAppearance(value.appearance) ?? settings.appearance,
       position: parsePoint(value.position),
+      alerts: parseAlerts(value.alerts),
       alwaysOnTop: typeof value.alwaysOnTop === 'boolean' ? value.alwaysOnTop : true,
       autoStart: value.autoStart === true,
     }
