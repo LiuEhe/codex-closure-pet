@@ -9,7 +9,9 @@ interface Turn {
   tools: Map<string, boolean>
   approvalUntil: number
   workingUntil: number
-  talking: boolean
+  talkingUntil: number
+  streamed?: boolean
+  hasReply?: boolean
   stoppedAt?: number
   terminal?: Feedback
 }
@@ -56,7 +58,7 @@ export class PetStateMachine {
     if (!turn) {
       turn = {
         session: event.session, resumedAt: previous ? event.sentAt : undefined, touchedAt: event.sentAt,
-        expiresAt: now + TURN_TTL, tools: new Map(), approvalUntil: 0, workingUntil: 0, talking: false,
+        expiresAt: now + TURN_TTL, tools: new Map(), approvalUntil: 0, workingUntil: 0, talkingUntil: 0,
       }
       if (!previous && this.turns.size >= MAX_TURNS) {
         const evict = [...this.turns].find(([, entry]) => entry.terminal || entry.stoppedAt)?.[0] ??
@@ -67,7 +69,11 @@ export class PetStateMachine {
     }
 
     if (final) {
+      const shortTalk = final === 'COMPLETED' && !turn.streamed &&
+        (turn.hasReply || (event.kind === 'completed' && event.hasReply))
       turn.terminal = final
+      const otherWork = [...this.turns.values()].some(t => !t.terminal && t.stoppedAt === undefined)
+      this.replyUntil = shortTalk && !otherWork ? now + 1500 : 0
       turn.expiresAt = now + TOMBSTONE_TTL
       this.enqueue(final, now)
       return
@@ -77,10 +83,12 @@ export class PetStateMachine {
       if (event.sentAt < turn.touchedAt) return
       turn.touchedAt = event.sentAt
       turn.stoppedAt = now
+      turn.hasReply = event.hasReply
       turn.expiresAt = now + TOMBSTONE_TTL
       return
     }
 
+    this.replyUntil = 0
     switch (event.kind) {
       case 'tool-start':
       case 'tool-end': {
@@ -92,8 +100,8 @@ export class PetStateMachine {
           turn.tools.delete(oldest)
         }
         turn.tools.set(event.tool, active)
-        turn.talking = false
-        turn.workingUntil = now + 450
+        turn.talkingUntil = 0
+        turn.workingUntil = now + 180
         break
       }
       case 'approval':
@@ -101,8 +109,10 @@ export class PetStateMachine {
         turn.approvalUntil = now + APPROVAL_TTL
         break
       case 'talking':
-        if (turn.talking) return
-        turn.talking = true
+        if (event.sentAt < turn.touchedAt || turn.approvalUntil > now || [...turn.tools.values()].some(Boolean)) return
+        turn.talkingUntil = now + 1600
+        turn.workingUntil = 0
+        turn.streamed = true
         break
       case 'start':
         if (previous === turn) return
@@ -110,7 +120,7 @@ export class PetStateMachine {
       case 'model-start':
         if (event.sentAt < turn.touchedAt) return
         turn.approvalUntil = 0
-        turn.talking = false
+        turn.talkingUntil = 0
         break
     }
     turn.touchedAt = Math.max(turn.touchedAt, event.sentAt)
@@ -125,9 +135,10 @@ export class PetStateMachine {
       if (turn.stoppedAt !== undefined || turn.terminal) continue
       const next: Activity = turn.approvalUntil > now ? 'WAITING_APPROVAL'
         : turn.workingUntil > now || [...turn.tools.values()].some(Boolean) ? 'WORKING'
-        : turn.talking ? 'TALKING' : 'THINKING'
+        : turn.talkingUntil > now ? 'TALKING' : 'THINKING'
       if (priority[next] > priority[activity]) activity = next
     }
+    if (activity === 'IDLE' && this.replyUntil > now) return { activity: 'TALKING' }
     const pending = this.feedback
     if (activity !== 'IDLE' || !pending || pending.showAt > now) return { activity }
     this.lastFeedbackAt = pending.sequence === this.shownSequence ? this.lastFeedbackAt : now
@@ -135,6 +146,7 @@ export class PetStateMachine {
     return { activity, feedback: { kind: pending.kind, sequence: pending.sequence, expiresAt: pending.expiresAt } }
   }
 
+  private replyUntil = 0
   private lastFeedbackAt = -Infinity
   private shownSequence = 0
 

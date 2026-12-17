@@ -6,6 +6,9 @@ import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { setTimeout as pause } from 'node:timers/promises'
+import { findCodexExecutable, sharedServer, withAppServer } from '../build/codex/app-server.js'
+import { waitForTurnOutcome } from '../build/codex/integration.js'
 
 const root = resolve(import.meta.dirname, '..')
 const exec = promisify(execFile)
@@ -88,6 +91,8 @@ export async function triggerNotify(fixture, notifyEnabled = true) {
     requests++
     const events = [
       { type: 'response.created', response: { id: 'closure-response' } },
+      { type: 'response.output_item.added', output_index: 0, item: { type: 'message', role: 'assistant', id: 'msg1', content: [] } },
+      { type: 'response.output_text.delta', output_index: 0, item_id: 'msg1', content_index: 0, delta: 'CLOSURE_OK' },
       { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', id: 'msg1',
         content: [{ type: 'output_text', text: 'CLOSURE_OK' }] } },
       { type: 'response.completed', response: { id: 'closure-response', usage: {
@@ -124,10 +129,41 @@ export async function triggerNotify(fixture, notifyEnabled = true) {
     assert.ok(requests > 0)
     assert.match(result.stdout, /"type":"turn.completed"/)
     assert.match(result.stdout, /CLOSURE_OK/)
-    return result.stdout.split(/\r?\n/).filter((line) => line.startsWith('{')).map((line) => JSON.parse(line))
+    const threadId = result.stdout.split(/\r?\n/).filter((line) => line.startsWith('{')).map((line) => JSON.parse(line))
       .find((event) => event.type === 'thread.started')?.thread_id
+    if (!notifyEnabled) await verifyStream(fixture, threadId)
+    return threadId
   } finally {
     provider.close()
     provider.closeAllConnections()
   }
+}
+
+async function verifyStream(fixture, threadId) {
+  // Only ever generate against the isolated loopback provider above.
+  assert.equal(process.env.CODEX_HOME, fixture.codexHome)
+  const cwd = fixture.options.cwd
+  const executable = await findCodexExecutable()
+  const observed = []
+  const pool = sharedServer(async () => executable, cwd, (...ids) => observed.push(ids), console.log)
+  try {
+    const saved = await pool.run(call => call('thread/turns/list', { threadId, itemsView:'notLoaded', limit:1 }))
+    const check = call => waitForTurnOutcome(call, threadId, saved.data[0].id, AbortSignal.timeout(6000))
+    const cold = Date.now()
+    await withAppServer(executable, cwd, async call => {
+      await pause(150) // Previous version's first read delay.
+      assert.equal(await check(call), 'completed')
+      console.log('Cold start and previous delay through first outcome:', Date.now() - cold, 'ms')
+    })
+    const warm = Date.now()
+    assert.equal(await pool.run(check), 'completed')
+    console.log('Reused connection through first outcome:', Date.now() - warm, 'ms')
+    const {thread} = await pool.run(call => call('thread/start', { cwd, ephemeral:true, sandbox:'read-only', approvalPolicy:'never' }))
+    const {turn} = await pool.run(call => call('turn/start', {
+      threadId:thread.id,input:[{type:'text',text:'Reply CLOSURE_OK. Do not use tools.'}],
+    }))
+    for (let i=0; !observed.length && i<100; i++) await pause(50)
+    assert.deepEqual(observed[0], [thread.id,turn.id])
+    console.log('Real App Server agentMessage/delta received with matching thread and turn')
+  } finally { pool.close() }
 }

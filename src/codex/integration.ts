@@ -75,9 +75,10 @@ export async function readTurnOutcome(call: Call, threadId: string, turnId: stri
 
 export async function waitForTurnOutcome(call: Call, sessionId: string, turnId: string, signal: AbortSignal) {
   let threadIds = [sessionId]
-  const delays = [150, 300, 550, 850, 1250, 2000, 3000]
+  const delays = [0, 100, 250, 500, 850, 1250, 2000, 3000]
   for (const [attempt, delay] of delays.entries()) {
-    await pause(delay, undefined, { signal })
+    signal.throwIfAborted()
+    if (delay) await pause(delay, undefined, { signal })
     for (const threadId of threadIds) {
       try {
         const outcome = await readTurnOutcome(call, threadId, turnId)

@@ -55,8 +55,9 @@ export async function findCodexExecutable() {
 
 export type Call = (method: string, params?: object) => Promise<unknown>
 
-export async function withAppServer<T>(executable: string, cwd: string, work: (call: Call) => Promise<T>,
-    signal?: AbortSignal): Promise<T> {
+type Stream = (thread: string, turn: string) => void
+
+export function createConnection(executable: string, cwd: string, stream?: Stream) {
   const child = spawn(executable, ['app-server', '--stdio'], {
     cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
   })
@@ -79,14 +80,19 @@ export async function withAppServer<T>(executable: string, cwd: string, work: (c
   }))
   child.on('error', () => fail(new Error('无法启动本机 Codex App Server。')))
   child.stdin.on('error', () => fail(new Error('无法连接本机 Codex App Server。')))
-  const abort = () => fail(new Error('Codex 操作已取消。'))
-  signal?.addEventListener('abort', abort, { once: true })
-  if (signal?.aborted) abort()
   output.on('line', (line) => {
     if (!line || line.length > 4 * 1024 * 1024) return
     let reply: unknown
     try { reply = JSON.parse(line) } catch { return }
-    if (!isRecord(reply) || typeof reply.id !== 'number' || reply.method !== undefined) return
+    if (!isRecord(reply)) return
+    if (reply.method === 'item/agentMessage/delta' && isRecord(reply.params)) {
+      const { threadId, turnId, delta } = reply.params
+      if (typeof threadId === 'string' && typeof turnId === 'string' && typeof delta === 'string' && delta) {
+        stream?.(threadId, turnId)
+      }
+      return
+    }
+    if (typeof reply.id !== 'number' || reply.method !== undefined) return
     const request = pending.get(reply.id)
     if (!request) return
     pending.delete(reply.id)
@@ -101,21 +107,71 @@ export async function withAppServer<T>(executable: string, cwd: string, work: (c
     const timer = setTimeout(() => {
       pending.delete(requestId)
       reject(new Error('等待 Codex 响应超时。'))
-    }, 10000)
+    }, method === 'account/rateLimits/read' ? 25000 : 10000)
     pending.set(requestId, { resolve, reject, timer })
     child.stdin.write(JSON.stringify({ id: requestId, method, params }) + '\n')
   })
 
-  try {
-    await call('initialize', { clientInfo: { name: 'codex_closure_pet', version: '1' } })
+  const ready = call('initialize', { clientInfo: { name: 'codex_closure_pet', version: '1.1.0' } }).then(() => {
     child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n')
-    return await work(call)
-  } finally {
-    signal?.removeEventListener('abort', abort)
+    return call
+  })
+  let closing = false
+  async function close() {
+    if (closing) return closed
+    closing = true
+    fail(new Error('Codex 操作已取消。'))
     child.stdin.end()
     const stop = setTimeout(() => child.kill(), 750)
     await closed
     clearTimeout(stop)
     output.close()
   }
+  return { ready, close, closed }
+}
+
+export async function withAppServer<T>(executable: string, cwd: string, work: (call: Call) => Promise<T>,
+    signal?: AbortSignal): Promise<T> {
+  const server = createConnection(executable, cwd)
+  const abort = () => void server.close()
+  signal?.addEventListener('abort', abort, { once: true })
+  if (signal?.aborted) abort()
+  try { return await work(await server.ready) }
+  finally {
+    signal?.removeEventListener('abort', abort)
+    await server.close()
+  }
+}
+
+// The process is owned by the pet. Never resume, inject into, or interrupt
+// another client's thread to obtain notifications.
+export function sharedServer(executable: () => Promise<string>, cwd: string, stream: Stream,
+    log: (message: string) => void) {
+  let current: ReturnType<typeof createConnection> | undefined
+  let idle: NodeJS.Timeout | undefined
+  let users = 0
+  let closed = false
+  function release() {
+    clearTimeout(idle)
+    void current?.close()
+    current = undefined
+  }
+  async function run<T>(work: (call: Call) => Promise<T>) {
+    const path = await executable()
+    if (closed) throw new Error('桌宠已退出')
+    clearTimeout(idle)
+    users++
+    if (!current) {
+      const started = Date.now()
+      const connection = current = createConnection(path, cwd, stream)
+      connection.closed.then(() => { if (current === connection) current = undefined })
+      connection.ready.then(() => log('Codex 连接启动 ' + (Date.now() - started) + 'ms'),
+        () => { if (current === connection) release() })
+    }
+    try { return await work(await current.ready) }
+    finally {
+      if (!--users && !closed) idle = setTimeout(release, 120000)
+    }
+  }
+  return { run, close() { closed = true; release() } }
 }

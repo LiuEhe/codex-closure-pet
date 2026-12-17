@@ -36,6 +36,10 @@ function normalize(source, payload, sentAt = Date.now()) {
     if (!validId(payload.tool_use_id)) return
     return { kind, session, turn, tool: payload.tool_use_id, sentAt }
   }
+  if (kind === 'stop' || kind === 'completed') {
+    const message = hook ? payload.last_assistant_message : payload['last-assistant-message']
+    if (typeof message === 'string' && message.trim()) return { kind, session, turn, sentAt, hasReply: true }
+  }
   return { kind, session, turn, sentAt }
 }
 

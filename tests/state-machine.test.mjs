@@ -24,7 +24,8 @@ test('parallel tools, duplicate events and lead-out work time', () => {
   pet.event('tool-end', 1801, 'one', 'a', 'another')
   pet.event('tool-start', 1802, 'one', 'a', 'another', 1101)
   pet.event('tool-end', 2000, 'one', 'a', 'another')
-  assert.deepEqual(pet.view(2100), { activity: 'WORKING' })
+  assert.deepEqual(pet.view(1900), { activity: 'WORKING' })
+  assert.deepEqual(pet.view(2100), { activity: 'THINKING' })
   assert.deepEqual(pet.view(2300), { activity: 'THINKING' })
 })
 
