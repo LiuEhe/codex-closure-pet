@@ -37,9 +37,14 @@ for (const [i, tab] of tabs.entries()) {
   }
 }
 api.onTab(selectTab)
+const content = byId('content')
 new ResizeObserver(() => {
-  api.height(Math.ceil(byId('content').getBoundingClientRect().height) + 41)
-}).observe(byId('content'))
+  const style = getComputedStyle(main)
+  const edges = ['marginTop','marginBottom','paddingTop','paddingBottom','borderTopWidth','borderBottomWidth']
+  const inset = edges.reduce((sum, key) => sum + parseFloat(style[key]), 0)
+  // The measured content already includes the panel's CSS zoom. Allow for fractional DPI rounding.
+  api.height(Math.ceil(content.getBoundingClientRect().height + inset) + 4)
+}).observe(content)
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return
   if (!byId('reminders').hidden && !editor.hidden) closeEditor()

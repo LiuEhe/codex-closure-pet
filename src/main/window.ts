@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { isRecord, parseAppearance, parsePoint, roundCoordinate } from './settings.js'
 import type { Point, Settings } from './settings.js'
 import type { PetView } from '../pet/types.js'
-import { panelBounds, walkDistance } from './placement.js'
+import { initialPanelHeight, panelBounds, walkDistance } from './placement.js'
 import type { startReminders } from './reminders.js'
 import { page, settingsPage } from './resources.js'
 
@@ -13,7 +13,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     refreshQuota: () => void) {
   type Tab = 'pet' | 'reminders' | 'timer'
   let tab: Tab = 'pet'
-  let panelHeight = 556
+  let panelHeight = initialPanelHeight
   let reminders: ReturnType<typeof startReminders> | undefined
   function dimensions(area: Rectangle) {
     const spriteWidth = Math.round(300 * settings.appearance.size)
