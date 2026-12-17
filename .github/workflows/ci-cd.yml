@@ -22,6 +22,7 @@ defaults:
 jobs:
   build:
     name: Test and build · ${{ matrix.target }}
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -65,17 +66,48 @@ jobs:
           fi
           echo "installer=dist/Codex-Closure-Pet-$version-${{ matrix.suffix }}" >> "$GITHUB_OUTPUT"
 
+      - name: Reject private materials in the public source tree
+        run: |
+          if [[ -n "$(git ls-files -- assets/audio assets/spine .private-assets)" ]]; then
+            echo "::error::Keep original character files in the private assets repository"
+            exit 1
+          fi
+
+      - name: Fetch pinned private materials with a read-only deploy key
+        if: github.event_name != 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: LiuEhe/codex-closure-pet-assets
+          ref: 3cde6bc3299a4f60e28b0216fcf2d253cea57ff8
+          ssh-key: ${{ secrets.PET_ASSETS_DEPLOY_KEY }}
+          persist-credentials: false
+          path: .private-assets
+
+      - name: Place original files in the build tree
+        if: github.event_name != 'pull_request'
+        run: |
+          mv .private-assets/assets/audio assets/audio
+          mv .private-assets/assets/spine assets/spine
+
       - run: npm ci
+      - name: Compile and test public checkout without private materials
+        if: github.event_name == 'pull_request'
+        run: npm run test:public
+
       - name: Compile, test and verify original materials
+        if: github.event_name != 'pull_request'
         run: npm test
 
       - name: Test import fallback and Canvas rendering
+        if: github.event_name != 'pull_request'
         run: node tests/run-electron.mjs --first-run --canvas
 
       - name: Test settings, movement, dragging and Codex feedback
+        if: github.event_name != 'pull_request'
         run: node tests/run-electron.mjs --upgrade --drag
 
       - name: Test reminders and timers
+        if: github.event_name != 'pull_request'
         run: node tests/run-electron.mjs --timers
 
       - name: Build installer with bundled materials

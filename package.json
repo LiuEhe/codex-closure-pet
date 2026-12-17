@@ -15,6 +15,7 @@
     "build": "tsc -p tsconfig.json && node --check assets/pet.js && node --check src/renderer/panel.js && node --check src/renderer/timers.js",
     "start": "npm run build && electron .",
     "test": "npm run build && node --test tests/*.test.mjs",
+    "test:public": "npm run build && node --test tests/*.test.mjs",
     "test:electron": "npm run build && node tests/run-electron.mjs",
     "verify:assets": "node --test tests/assets.test.mjs",
     "dist:win": "npm run verify:assets && npm run build && electron-builder --win nsis --x64 --publish never",

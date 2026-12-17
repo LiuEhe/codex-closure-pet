@@ -4,6 +4,9 @@ dist/
 .npm-cache/
 .electron-cache/
 .builder-cache/
+/assets/audio/
+/assets/spine/
+/.private-assets/
 *.log
 .DS_Store
 Thumbs.db

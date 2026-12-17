@@ -1,5 +1,3 @@
 # The verified originals use CRLF on every platform (see assets.sha256).
 /assets/fonts/OFL.txt text eol=crlf
-/assets/spine/*.atlas text eol=crlf
-/assets/spine/*.json text eol=crlf
 /assets/vendor/spine-*.js text eol=crlf
