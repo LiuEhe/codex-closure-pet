@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen, Tray } from 'electron'
 import assert from 'node:assert/strict'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -34,6 +34,14 @@ if (firstRun) {
     assert.equal(options.type, 'error')
     invalidSelections++
     return { response: 0, checkboxChecked: false }
+  }
+}
+let trayMenu
+if (process.argv.includes('--timers')) {
+  const setMenu = Tray.prototype.setContextMenu
+  Tray.prototype.setContextMenu = function (menu) {
+    trayMenu = menu
+    return setMenu.call(this, menu)
   }
 }
 await import(pathToFileURL(join(appRoot, 'build', 'main', 'index.js')).href)
@@ -121,6 +129,13 @@ async function smoke() {
       body: JSON.stringify({ kind, session, turn, tool, sentAt }),
     })
     assert.equal(result.status, 204)
+  }
+  if (process.argv.includes('--timers')) {
+    const { testReminders } = await import('./reminders-smoke.mjs')
+    await testReminders({win, js, root, until, signal, menu: () => trayMenu})
+    await writeFile(join(scratch, 'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
+    win.close()
+    return
   }
   if (process.argv.includes('--upgrade')) {
     const cursor = screen.getCursorScreenPoint
