@@ -185,12 +185,26 @@ macOS 若仅在终端中可运行 `node`，请退出桌宠，在该终端执行�
 
 ## 开发启动
 
-在包含原始素材的项目根目录使用 **Node.js 22.12 或更高版本**。安装依赖时，Electron 会下载当前平台的运行时。开发版托盘菜单提供「模拟动画」。
+使用 **Node.js 22.12 或更高版本**。公开源码不含角色骨架、贴图和音效。仅使用桌宠时请下载[完整安装包](https://github.com/LiuEhe/codex-closure-pet/releases/latest)，无需访问私有仓库。
+
+在全新检出的公开源码中，可执行以下命令检查编译、单元测试和公开资源。
 
 ```sh
 npm ci
+npm run test:public
+```
+
+有素材访问权限的维护者可在项目根目录执行以下命令。将私有仓库检出到已忽略的本地目录，按构建流程锁定的提交准备素材。已有本地素材时可直接从 `npm test` 开始。
+
+```sh
+git clone https://github.com/LiuEhe/codex-closure-pet-assets.git .private-assets
+git -C .private-assets checkout --detach 3cde6bc3299a4f60e28b0216fcf2d253cea57ff8
+node -e "for (const dir of ['audio','spine']) require('node:fs').cpSync('.private-assets/assets/'+dir,'assets/'+dir,{recursive:true,force:false,errorOnExist:true})"
+npm test
 npm start
 ```
+
+开发版托盘菜单提供「模拟动画」。请勿将 `assets/spine/`、`assets/audio/` 或 `.private-assets/` 强制加入公开仓库。
 
 ### 项目结构
 
@@ -292,9 +306,11 @@ if (Test-Path -LiteralPath $codexConfig) {
 
 | 触发方式 | 检查与交付 |
 |---|---|
-| 向 `main` 提交拉取请求 | 编译、单元测试、原始素材校验和 Electron 功能测试。 |
-| 推送到 `main` 或手动运行 | 通过上述检查后打包，在空用户目录验证内置素材、插件和首次启动。安装包在 Actions 保留 7 天。 |
+| 向 `main` 提交拉取请求 | 编译、单元测试和公开资源校验。检查原始素材未被提交，不读取私有仓库。 |
+| 推送到 `main` 或在 `main` 手动运行 | 获取锁定版本的私有素材，执行完整哈希校验、单元测试和 Electron 功能测试。打包后在空用户目录验证内置素材、插件和首次启动。安装包在 Actions 保留 7 天。 |
 | 推送 `v` 开头的版本标签 | 重新构建并验证。三份安装包全部通过后，发布到 GitHub Releases，同时提供 `SHA256SUMS.txt`。 |
+
+私有素材仓库使用只读部署密钥，对应的私钥保存在本项目的 Actions Secret `PET_ASSETS_DEPLOY_KEY` 中。素材缺失或与 `assets.sha256` 不符时，打包会停止。安装包内置素材，不单独发布原始素材包。
 
 发布前同步更新 `package.json`、`package-lock.json` 和文档版本，确认 `main` 的目标提交已通过检查。对该提交创建并推送与 `package.json` 一致的版本标签，如 `v1.2.1`。标签与版本号不匹配时构建会停止，带预发布后缀的版本会标记为预发布。
 
