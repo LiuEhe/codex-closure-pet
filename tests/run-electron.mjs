@@ -11,13 +11,13 @@ const electron = createRequire(import.meta.url)('electron')
 const scratch = await mkdtemp(join(tmpdir(), 'closure-pet-smoke-'))
 const options = process.argv.slice(2)
 try {
-  const env = { ...process.env, CLOSURE_PET_TEST_DATA: scratch }
+  const env = { ...process.env, CLOSURE_PET_TEST_DATA: scratch, CODEX_HOME: join(scratch, 'codex-home') }
   if (!options.includes('--codex')) {
     for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key]
     env.Path = ''
   }
   const child = spawn(electron, ['tests/electron-smoke.mjs', ...options], { env, stdio: 'inherit', windowsHide: true })
-  const timer = setTimeout(() => child.kill(), 45000)
+  const timer = setTimeout(() => child.kill(), 90000)
   try {
     const [exit, signal] = await once(child, 'exit')
     assert.equal(exit, 0, 'Electron exited with ' + (signal || exit))

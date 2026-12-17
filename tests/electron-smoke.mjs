@@ -57,6 +57,7 @@ async function smoke() {
   // The automated probe may run behind the user's active window.
   win.webContents.setBackgroundThrottling(false)
   const js = (code) => win.webContents.executeJavaScript(code)
+  win.webContents.on('console-message', detail => { if (detail.level === 'error') console.error(detail.message) })
   const inspect = () => js(`(() => {
     const pet = window.__closurePet
     return pet && { phase: pet.phase, animation: pet.animation, frames: pet.frames, activity: pet.activity, feedback: pet.feedback,
@@ -120,6 +121,118 @@ async function smoke() {
       body: JSON.stringify({ kind, session, turn, tool, sentAt }),
     })
     assert.equal(result.status, 204)
+  }
+  if (process.argv.includes('--upgrade')) {
+    const cursor = screen.getCursorScreenPoint
+    const random = Math.random
+    const capture = async (window, name) => {
+      if (!process.argv.includes('--capture')) return
+      const image = await window.webContents.capturePage()
+      await writeFile(join(root, 'build', name + '.png'), image.toPNG())
+    }
+    try {
+      screen.getCursorScreenPoint = () => ({ x: -20000, y: -20000 })
+      const home = win.getBounds()
+      await js('window.realNow=Date.now; window.fast=0; Date.now=()=>realNow()+fast; window.rand=Math.random; Math.random=()=>0.9; true')
+      await js('window.closurePet.openSettings()')
+      const findPanel = () => BrowserWindow.getAllWindows().find(w => w !== win && w.isVisible())
+      let panel = await until(findPanel, 'settings panel')
+      const settings = code => panel.webContents.executeJavaScript(code)
+      await until(async () => await settings('document.querySelector("#status").textContent !== "查询中…"'), 'quota error or data', 16000)
+      assert.deepEqual(win.getBounds(), home)
+      panel.webContents.send('panel:quota', { loading: false, quota: { updatedAt: Date.now(), credits:'125.50',resetCards:3,
+        windows: [{ duration:300, remaining:80, resetsAt:1893432600 },{ duration:10080, remaining:10, resetsAt:1893782400 }] } })
+      await pause(400)
+      await capture(panel, 'panel-preview')
+      assert.equal(await settings('document.querySelector("#cards").textContent'), '3 张')
+      assert.equal(await settings('document.querySelector("#week output").textContent'), '10%')
+      const metrics = await settings('const box = document.querySelector("main"); [box.clientHeight,box.scrollHeight,box.clientWidth,box.scrollWidth]')
+      console.log('Panel viewport/content', metrics)
+      assert.ok(metrics[0] >= metrics[1] && metrics[2] >= metrics[3])
+      for (const size of [60, 200, 100]) {
+        await settings('document.querySelector("#size").value=' + size + '; document.querySelector("#size").dispatchEvent(new Event("input"))')
+        await until(() => js('document.querySelector("canvas").offsetWidth === ' + (3 * size)), 'resize ' + size)
+        await pause(250)
+        const bounds = panel.getBounds()
+        const area = screen.getDisplayMatching(bounds).workArea
+        assert.ok(bounds.x >= area.x && bounds.y >= area.y && bounds.x + bounds.width <= area.x + area.width + 1 &&
+          bounds.y + bounds.height <= area.y + area.height + 1)
+        if (size === 100) continue
+        await settings('setTimeout(() => document.querySelector("#done").click(), 50); true')
+        await until(() => panel.isDestroyed(), 'panel closes before walk')
+        await pause(150)
+        const before = win.getBounds()
+        await js('fast += 200000')
+        await until(() => js('window.__closurePet.walking'), 'walking at size ' + size)
+        await until(() => Math.abs(win.getBounds().x - before.x) > 3, 'movement at size ' + size)
+        await capture(win, 'walk-size-' + size)
+        if (size === 60) {
+          win.hide()
+          await until(() => js('!window.__closurePet.walking'), 'hiding cancels walking')
+          win.showInactive()
+        }
+        await js('window.closurePet.openSettings()')
+        panel = await until(findPanel, 'settings reopen')
+        await until(() => js('!window.__closurePet.walking'), 'settings cancel walking')
+        await until(() => settings('document.querySelector("#size").value === "' + size + '"'), 'saved size')
+      }
+      await settings('document.querySelector("#reset").click()')
+      await pause(350)
+      await settings('setTimeout(() => document.querySelector("#done").click(), 50); true')
+      await until(() => panel.isDestroyed(), 'panel closed')
+      await pause(300)
+      const start = win.getBounds()
+      for (const [i, direction] of [[0,-1],[1,1]]) {
+        Math.random = () => direction < 0 ? 0 : 0.99
+        await js('fast += 200000')
+        await until(() => js('window.__closurePet.walking'), 'walking')
+        assert.equal(await js('window.__closurePet.flipped'), direction > 0)
+        await pause(direction < 0 ? 150 : 450)
+        await capture(win, 'walk-' + i + '-a')
+        await pause(340)
+        await capture(win, 'walk-' + i + '-b')
+        await until(() => js('!window.__closurePet.walking'), 'landing')
+        await pause(90)
+        assert.ok(Math.abs(win.getBounds().x - start.x) <= 121)
+        assert.ok(Math.abs(win.getBounds().width - start.width) <= 1 && Math.abs(win.getBounds().height - start.height) <= 1)
+        assert.ok(Math.abs(win.getBounds().y - start.y) <= 1)
+        if (!i) assert.ok(win.getBounds().x < start.x)
+      }
+      await js('Math.random=()=>0.1; fast += 200000')
+      await until(async () => (await inspect()).animation === 'Interact', 'autonomous interaction')
+      win.webContents.send('pet:pointer', clickAt)
+      await until(async () => (await inspect()).animation === 'Idle', 'pointer cancels interaction')
+      win.webContents.send('pet:pointer', null)
+      await js('Math.random=()=>0.9; fast += 200000')
+      await until(() => js('window.__closurePet.walking'), 'resume walking')
+      await js('Math.random=rand; Date.now=realNow; true')
+      await signal('talking', undefined, 'live')
+      await until(async () => (await inspect()).animation === 'Talk', 'live talk')
+      assert.equal(await js('window.__closurePet.walking'), false)
+      await signal('tool-start','one','live')
+      await until(async () => (await inspect()).animation === 'Special_B', 'tool interrupts Talk', 1000)
+      await signal('session-end',undefined,'live')
+      const short = Date.now()
+      await fetch('http://127.0.0.1:' + port + '/event', {
+        method:'POST',headers:{Authorization:'Bearer ' + token, 'Content-Type':'application/json'},
+        body:JSON.stringify({ kind:'completed',session:'short',turn:'a',hasReply:true,sentAt:short }) })
+      await until(async () => (await inspect()).animation === 'Talk', 'short talk')
+      win.webContents.send('pet:alert', '博士，5小时额度只剩20%啦～')
+      win.webContents.send('pet:alert', '博士，周额度只剩9%，快用完了哦！')
+      await until(async () => (await inspect()).animation === 'Happy', 'celebration')
+      assert.ok(Date.now() - short >= 1450 && Date.now() - short < 2500)
+      const bubble = () => js('document.getElementById("closure-pet-bubble")?.textContent || ""')
+      assert.match(await bubble(), /完成啦/)
+      await until(async () => (await inspect()).animation === 'Idle', 'fallback ends')
+      await until(async () => (await bubble()).includes('20%'), 'quota waits for completion')
+      await until(async () => (await bubble()).includes('9%'), 'second quota alert is queued')
+      const saved = JSON.parse(await readFile(join(scratch, 'settings.json'), 'utf8'))
+      assert.ok(Math.abs(saved.position.x - start.x) <= 1, 'walking never saves over the manual anchor')
+      // The separate drag fixture below assumes its initial position is snapped.
+      win.setBounds(home)
+      await pause(120)
+      console.log('Settings, walking, interruption and short Talk passed')
+    } finally { screen.getCursorScreenPoint = cursor; Math.random = random }
   }
   await signal('start')
   await until(async () => (await inspect()).animation === 'Special_B', 'thinking animation')
