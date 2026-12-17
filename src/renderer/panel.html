@@ -38,11 +38,70 @@ small,#status{color:#abb3cb;font-size:11px}
 .pair{min-height:32px;color:#bbc1d5}
 .pair b{margin-left:6px;color:#eef0fc;font-weight:500;overflow-wrap:anywhere}
 footer button{flex:1;padding:7px 0}
+[hidden]{display:none!important}
+nav{display:flex;gap:3px;padding:3px;background:#15171f;border-radius:9px;margin-bottom:10px;position:sticky;top:0;z-index:1}
+nav button{flex:1;border:none;background:none;color:#abb3cb;padding:6px 4px}
+nav button[aria-selected=true]{background:#3a3e56;color:#fff;box-shadow:0 1px 3px #10111b70}
+.primary{background:#666fdb;border-color:#828af7;color:white}
+.primary:hover{background:#757eec}
+button:disabled{cursor:default;color:#abb2c9;background:#292c37;border-color:#3d4150}
+#timers-error{font-size:12px;color:#ffb291;padding:4px 0}
+#reminders,#timer{color-scheme:dark}
+#reminders input,#timer input,select{background:#151720;color:#f1f2ff;border:1px solid #484c60;border-radius:6px;
+  font:inherit;min-width:0;padding:4px 6px;height:30px;cursor:auto}
+#reminders input[type=time]{width:112px}
+#reminders input[type=number],#timer input[type=number]{width:70px;text-align:right}
+#reminders input[type=text]{width:100%;margin:4px 0 6px}
+#reminders input[type=datetime-local]{width:100%;margin:4px 0}
+.days{display:flex;gap:4px;margin:6px 0}
+.days button{flex:1;padding:5px 0}
+form .row,#timer .row{min-height:36px}
+h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
+#reminders header{height:32px;margin:5px 0}
+#reminders section,#timer section{border-bottom:none;padding:9px 0 0;margin-bottom:4px}
+#reminders small{display:block;margin:3px 0;font-size:12px}
+#schedule{max-height:182px;overflow:auto;scrollbar-width:thin}
+.entry{border-top:1px solid #373a49;padding:8px 0}
+.entry p{margin:0 0 5px;overflow-wrap:anywhere}
+.entry .row{gap:4px;min-height:26px}
+.entry button{font-size:12px;padding:3px 6px}
+.entry .remove{color:#ffadb0}
+.entry small{flex:1}
+#inbox{border-left:2px solid #e4ad6c;padding-left:9px;margin:8px 0;overflow-wrap:anywhere}
+#inbox p{margin:4px 0}
+#empty{text-align:center;padding:14px 0;color:#aeb4cb}
+#water-options footer,#editor footer{margin-top:9px}
+#timer{--tone:#a3aaff}
+#timer[data-phase=break]{--tone:#74dbb7}
+#timer[data-phase=paused]{--tone:#b5bbcf}
+.dial{text-align:center;padding:9px 0 14px}
+#phase{color:var(--tone);font-weight:600}
+#remaining{font:600 48px/1.25 system-ui;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.dial .track{margin:9px 20px 15px;height:5px}
+#progress{background:var(--tone)}
+#dots{display:flex;justify-content:center;gap:7px;margin:8px 0 10px}
+#dots i{width:9px;height:9px;border:1px solid var(--tone);border-radius:50%}
+#dots i.filled{background:var(--tone)}
+#stats{color:#c2c7de;font-size:12px}
+#timer footer button{flex:1}
+#timer summary{cursor:pointer;color:#cdd2eb;padding:7px 0}
+#timer details{margin-top:12px;padding-top:5px;border-top:1px solid #3b3e50}
+#timer small{display:block;margin:6px 0}
+#timer-options{padding-top:3px}
+#clock-badge{margin-left:auto}
 </style>
 <script defer src="/panel.js"></script>
+<script defer src="/timers.js"></script>
 </head>
 <body>
-<main>
+<main><div id="content">
+<nav role="tablist" aria-label="桌宠功能">
+<button role="tab" aria-controls="pet" aria-selected="true">桌宠</button>
+<button role="tab" aria-controls="reminders" aria-selected="false">提醒</button>
+<button role="tab" aria-controls="timer" aria-selected="false">番茄钟</button>
+</nav>
+<div id="timers-error" role="alert" hidden></div>
+<div id="pet" role="tabpanel">
 <div class="row">镜像<div class="mirror" role="group" aria-label="镜像">
 <button data-mirror="auto">自动</button><button data-mirror="always">始终</button><button data-mirror="never">不镜像</button></div></div>
 <label class="row">大小<input id="size" type="range" min="60" max="200" step="5"><output for="size"></output></label>
@@ -59,6 +118,55 @@ footer button{flex:1;padding:7px 0}
 <div class="row" title="开启气泡后，5小时或周额度剩余 20%、10% 和用尽时各提醒一次">额度提醒<button id="quotaAlerts" aria-label="额度提醒"></button></div>
 </section>
 <footer><button id="reset">重置位置</button><button id="done">完成</button></footer>
-</main>
+</div>
+<div id="reminders" role="tabpanel" hidden>
+<div id="inbox" hidden><header><h2>未读提醒</h2><button id="read-all">全部已读</button></header><div id="messages"></div></div>
+<header><h2>定时提醒</h2><button id="add" class="primary">＋ 新增</button></header>
+<form id="editor" hidden>
+<input type="text" aria-label="提醒内容" placeholder="提醒我做什么？" id="text" maxlength="80" required>
+<label class="row">提醒方式<select id="kind"><option value="countdown">倒计时</option><option value="once">指定日期时间</option><option value="daily">每天</option><option value="weekly">指定星期</option></select></label>
+<label class="row" id="count-row">倒计时<input type="number" id="minutes" min="1" max="525600" value="30" required>分钟</label>
+<label id="date-row" hidden>提醒时间<input type="datetime-local" id="once" required></label>
+<label class="row" id="time-row" hidden>提醒时间<input type="time" id="time" value="09:00" required></label>
+<div class="days" id="weekdays" aria-label="重复星期" hidden></div>
+<div class="row">启用提醒<button type="button" id="enabled" aria-label="启用提醒"></button></div>
+<footer><button id="cancel" type="button">取消</button><button class="primary">保存提醒</button></footer>
+</form>
+<div id="schedule"></div>
+<section id="drink">
+<header><h2>喝水提醒</h2><button id="water-toggle" aria-label="喝水提醒"></button></header>
+<small id="water-summary"></small>
+<form id="water-options">
+<label class="row">提醒间隔<input type="number" min="1" max="1439" required id="interval">分钟</label>
+<label class="row">开始时间<input id="water-start" type="time" required></label>
+<label class="row">结束时间<input id="water-end" type="time" required></label>
+<div class="days" id="water-days" aria-label="喝水提醒星期"></div>
+<footer><button class="primary" id="save-water">保存喝水设置</button></footer>
+</form>
+</section>
+</div>
+<div id="timer" role="tabpanel" hidden>
+<div class="dial">
+<div id="phase">准备专注</div>
+<div id="remaining">25:00</div>
+<div class="track"><i id="progress"></i></div>
+<div id="dots"></div>
+<div id="stats"></div>
+</div>
+<footer><button id="toggle-clock" class="primary">开始专注</button><button id="stop-clock">结束专注</button></footer>
+<details open>
+<summary>计时设置</summary>
+<form id="timer-options">
+<label class="row">专注时长<input type="number" min="1" max="180" id="focus" required>分钟</label>
+<label class="row">短休时长<input type="number" min="1" max="180" id="short" required>分钟</label>
+<label class="row">长休时长<input type="number" min="1" max="180" id="long" required>分钟</label>
+<label class="row">长休间隔<input type="number" min="1" max="12" id="rounds" required>轮</label>
+<small>时长调整从下一阶段生效，休息结束后手动开始。</small>
+<footer hidden><button class="primary">保存计时设置</button></footer>
+</form>
+</details>
+<section class="row">桌面倒计时<button id="clock-badge" aria-label="桌面倒计时"></button></section>
+</div>
+</div></main>
 </body>
 </html>

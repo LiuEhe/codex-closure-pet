@@ -30,9 +30,10 @@ api.onQuota(render)
 byId('refresh').onclick = () => api.refresh()
 byId('reset').onclick = () => api.reset()
 byId('done').onclick = () => api.close()
-document.addEventListener('keydown', e => { if (e.key === 'Escape') api.close() })
 
-api.initialize().then(settings => {
+
+const initialPanel = api.initialize()
+initialPanel.then(({ appearance: settings }) => {
   const mirrors = document.querySelectorAll('[data-mirror]')
   function highlight() {
     for (const btn of mirrors) btn.setAttribute('aria-pressed', String(btn.dataset.mirror === settings.mirror))
