@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('closurePet', {
   onNoticeSound: (callback: (happy: boolean) => void) => listen('pet:notice-sound', callback),
   onNotice: (callback: (value: unknown) => void) => listen('pet:notice', callback),
   acknowledge: (id: string, shown: boolean) => ipcRenderer.send('pet:notice-ack', { id, shown }),
-  onAlert: (callback: (text: string) => void) => listen('pet:alert', callback),
+  onAlert: (callback: (alerts: ReturnType<typeof import('../codex/quota.js').quotaAlerts>) => void) => listen('pet:alert', callback),
   onPanel: (callback: (open: boolean) => void) => listen('pet:panel', callback),
   hit: (value: boolean) => ipcRenderer.send('pet:hit', value),
   drag: (phase: 'start' | 'move' | 'end' | 'cancel', anchor?: Point) => ipcRenderer.send('pet:drag', { phase, anchor }),

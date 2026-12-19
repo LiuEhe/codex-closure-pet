@@ -81,7 +81,7 @@ async function start() {
       if (!state.quota || state.loading || !settings.appearance.quotaAlerts || !settings.appearance.bubble) return
       const history = settings.alerts ??= {}
       const before = JSON.stringify(history)
-      for (const text of quotaAlerts(state.quota, history)) send('pet:alert', text)
+      send('pet:alert', quotaAlerts(state.quota, history))
       if (before !== JSON.stringify(history)) save()
     }, log)
   const stateTimer = setInterval(publish, 60)

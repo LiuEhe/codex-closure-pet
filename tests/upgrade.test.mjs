@@ -61,9 +61,9 @@ test('alert thresholds persist, skip missed levels and rearm independently', asy
   t.after(() => rm(dir,{recursive:true,force:true}))
   const file = join(dir,'settings.json')
   let history = {}
-  const check = (h,w,r=100) => quotaAlerts({windows:[
+  const check = (h,w,r=100) => quotaAlerts({updatedAt:0,windows:[
     {duration:300,remaining:h,resetsAt:r},{duration:10080,remaining:w,resetsAt:200}
-  ]},history)
+  ]},history).filter(alert => alert.notify).map(alert => alert.text)
   assert.deepEqual(check(21,95),[])
   assert.match(check(20,90)[0],/5小时额度只剩20%/)
   assert.equal(check(9,8).length,2)

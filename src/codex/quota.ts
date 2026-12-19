@@ -68,19 +68,24 @@ export function formatQuota(quota: Quota) {
 }
 
 export type AlertHistory = NonNullable<import('../main/settings.js').Settings['alerts']>
+// Send a complete snapshot so a delayed bubble can follow the latest reading
+// even when the percentage changes within the same threshold.
 export function quotaAlerts(quota: Quota, history: AlertHistory) {
-  const alerts: string[] = []
+  const alerts = []
   for (const { remaining, duration, resetsAt } of quota.windows) {
     if (duration !== 300 && duration !== 10080) continue
     const last = history[duration]
     const level = remaining === 0 ? 0 : remaining <= 10 ? 10 : remaining <= 20 ? 20 : undefined
-    if (level === undefined) { delete history[duration]; continue }
+    const expiresAt = Math.min(quota.updatedAt + 60_000, resetsAt ? resetsAt * 1000 : Infinity)
+    if (level === undefined || expiresAt <= quota.updatedAt) { delete history[duration]; continue }
     const same = !last?.resetsAt || !resetsAt || last.resetsAt === resetsAt
-    if (same && last && last.level <= level) continue
+    if (same && last && last.level < level) continue
+    const notify = !same || !last || last.level > level
+    if (notify) history[duration] = { level, resetsAt }
     const label = duration === 300 ? '5小时额度' : '周额度'
-    history[duration] = { level, resetsAt }
-    alerts.push('博士，' + label + (level === 0 ? '已用尽（0%），休息一下吧！'
-      : '只剩' + remaining + (level === 10 ? '%，快用完了哦！' : '%啦～')))
+    const text = '博士，' + label + (level === 0 ? '已用尽（0%），休息一下吧！'
+      : '只剩' + remaining + (level === 10 ? '%，快用完了哦！' : '%啦～'))
+    alerts.push({ duration, remaining, text, expiresAt, notify })
   }
-  return alerts
+  return alerts.sort((a, b) => Number(a.remaining !== 0) - Number(b.remaining !== 0))
 }

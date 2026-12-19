@@ -559,13 +559,41 @@
   }
 
   var alertQueue = []
-  function idleActions() {
-    if (blocked()) {
-      if (motion || pet.segment?.autonomous) cancelMotion()
+  var visibleQuota
+  var talkingSince = 0
+  function updateAlerts(alerts) {
+    if (!settings.bubble || !settings.quotaAlerts) alerts = []
+    alertQueue = alerts.filter(function (alert) {
+      return alert.notify || alertQueue.some(function (pending) { return pending.duration === alert.duration })
+    })
+    if (bubbleShown && bubbleOwner === 'quota') {
+      var current = alerts.find(function (alert) { return alert.duration === visibleQuota.duration })
+      if (!current || current.notify || (current.remaining && alertQueue[0]?.remaining === 0)) hideBubble()
+      else {
+        visibleQuota = current
+        bubbleEventText = current.text
+        refreshBubble()
+      }
+    }
+  }
+  function showQuotaAlert() {
+    if (bubbleShown && bubbleOwner === 'quota' && visibleQuota.expiresAt <= Date.now()) hideBubble()
+    if (!alertQueue.length || bubbleShown || document.hidden || drag || deferredFeedback ||
+        latestView.activity === 'WAITING_APPROVAL') return
+    // Leave room for the short reply immediately before completion feedback.
+    if (latestView.activity === 'TALKING' && Date.now() - talkingSince < 1600) return
+    while (alertQueue.length) {
+      var alert = alertQueue.shift()
+      if (alert.expiresAt <= Date.now()) continue
+      visibleQuota = alert
+      showBubble(alert.text, 4800, 'quota')
       return
     }
-    if (!motion && !pet.segment && !bubbleShown && alertQueue.length && settings.quotaAlerts && settings.bubble) {
-      showBubble(alertQueue.shift(), 4800)
+  }
+  function idleActions() {
+    showQuotaAlert()
+    if (blocked()) {
+      if (motion || pet.segment?.autonomous) cancelMotion()
       return
     }
     if (!motion && !pet.segment && !bubbleShown && Date.now() >= nextIdle) void wander()
@@ -1086,6 +1114,7 @@
     }
     if (phase !== 'running' || drag) return
     var prior = displayedActivity
+    if (prior !== 'TALKING' && view.activity === 'TALKING') talkingSince = Date.now()
     displayedActivity = view.activity
     layers.work = view.activity === 'TALKING' ? 'Talk'
       : view.activity === 'WAITING_APPROVAL' ? 'Special_A'
@@ -1138,11 +1167,11 @@
         var preview = value.sound && !settings.sound
         Object.assign(settings, value)
         if (!settings.bubble) hideBubble()
-        if (!settings.quotaAlerts || !settings.bubble) alertQueue.length = 0
+        if (!settings.quotaAlerts || !settings.bubble) updateAlerts([])
         if (preview) { audioEnsure(); loadSounds(); playSound('click') }
         layout(); resolveFlip(); applyOpacity()
       })
-      api.onAlert(function (text) { if (settings.bubble && settings.quotaAlerts) alertQueue.push(text) })
+      api.onAlert(updateAlerts)
       scheduleIdle()
       var initial = await api.initialize()
       Object.assign(settings, initial.appearance)
