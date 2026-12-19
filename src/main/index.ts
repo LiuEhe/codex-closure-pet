@@ -67,6 +67,7 @@ async function start() {
   function publish() {
     const next = machine.view()
     if (next.activity === snapshot.activity && next.feedback?.sequence === snapshot.feedback?.sequence) return
+    codexMenu.setActive(next.activity !== 'IDLE')
     snapshot = next
     send('pet:view', next)
   }
@@ -84,7 +85,6 @@ async function start() {
       if (before !== JSON.stringify(history)) save()
     }, log)
   const stateTimer = setInterval(publish, 60)
-  const firstQuota = setTimeout(() => void codexMenu.refresh(), 5000)
   let closing = false
   let closeBridge: (() => void) | undefined
   let retry: NodeJS.Timeout | undefined
@@ -199,7 +199,6 @@ async function start() {
   app.once('will-quit', () => {
     closing = true
     clearInterval(stateTimer)
-    clearTimeout(firstQuota)
     clearTimeout(demoTimer)
     clearTimeout(retry)
     reminders.close()
