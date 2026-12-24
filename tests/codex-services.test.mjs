@@ -59,13 +59,33 @@ test('confirm only the exact turn outcome and request no turn item contents', as
       { id: 'retrying', status: 'inProgress' },
       { id: 'done', status: 'completed' },
       { id: 'failure', status: 'failed' },
-      { id: 'cancelled', status: 'interrupted' },
+      { id: 'cancelled', status: 'interrupted', completedAt: 42 },
+      { id: 'instant', status: 'interrupted', durationMs: 0 },
+      { id: 'remote-live', status: 'interrupted', startedAt: 40, completedAt: null, durationMs: null },
     ] }
   }
   assert.equal(await readTurnOutcome(call, 'thread', 'retrying'), undefined)
   assert.equal(await readTurnOutcome(call, 'thread', 'done'), 'completed')
   assert.equal(await readTurnOutcome(call, 'thread', 'failure'), 'error')
   assert.equal(await readTurnOutcome(call, 'thread', 'cancelled'), 'interrupted')
+  assert.equal(await readTurnOutcome(call, 'thread', 'instant'), 'interrupted')
+  assert.equal(await readTurnOutcome(call, 'thread', 'remote-live'), undefined)
+})
+
+test('Stop waits through an unfinished external interruption until the real outcome is persisted', async () => {
+  let reads = 0
+  const call = async method => {
+    if (method === 'thread/read') return {thread:{id:'s'}}
+    assert.equal(method,'thread/turns/list')
+    return {data:[++reads === 1
+      ? {id:'t',status:'interrupted',completedAt:null,durationMs:null}
+      : {id:'t',status:'completed',completedAt:32,durationMs:9000}]}
+  }
+  const results = []
+  const outcome = await waitForTurnOutcome(call,'s','t',AbortSignal.timeout(2000),info=>results.push(info.outcome),'s')
+  assert.equal(reads,2)
+  assert.equal(outcome,'completed')
+  assert.deepEqual(results,['completed'])
 })
 
 test('a Stop from a session root can resolve the exact turn on its persisted fork', async () => {

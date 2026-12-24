@@ -27,7 +27,7 @@ const FEEDBACK_GAP = 1600
 export class PetStateMachine {
   private readonly turns = new Map<string, Turn>()
   private readonly endedSessions = new Map<string, number>()
-  private feedback?: NonNullable<PetView['feedback']> & { showAt: number }
+  private feedback?: NonNullable<PetView['feedback']> & { showAt: number; session: string }
   private sequence = 0
 
   ingest(event: Event, now = Date.now()) {
@@ -75,7 +75,7 @@ export class PetStateMachine {
       const otherWork = [...this.turns.values()].some(t => !t.terminal && t.stoppedAt === undefined)
       this.replyUntil = shortTalk && !otherWork ? now + 1500 : 0
       turn.expiresAt = now + TOMBSTONE_TTL
-      this.enqueue(final, now)
+      this.enqueue(final, event.session, now)
       return
     }
     if (turn.resumedAt !== undefined && event.sentAt < turn.resumedAt) return
@@ -89,6 +89,10 @@ export class PetStateMachine {
     }
 
     this.replyUntil = 0
+    if ((event.kind === 'start' || event.kind === 'model-start') && this.feedback?.session === event.session &&
+        event.sentAt >= turn.touchedAt) {
+      this.feedback = undefined
+    }
     switch (event.kind) {
       case 'tool-start':
       case 'tool-end': {
@@ -127,15 +131,28 @@ export class PetStateMachine {
     turn.expiresAt = now + TURN_TTL
   }
 
+  private activity(turn: Turn, now: number): Activity {
+    return turn.approvalUntil > now ? 'WAITING_APPROVAL'
+      : turn.workingUntil > now || [...turn.tools.values()].some(Boolean) ? 'WORKING'
+      : turn.talkingUntil > now ? 'TALKING' : 'THINKING'
+  }
+
+  activities(now = Date.now()) {
+    this.prune(now)
+    const current = new Map<string, Activity>()
+    for (const [key, turn] of this.turns) {
+      if (turn.stoppedAt === undefined && !turn.terminal) current.set(key, this.activity(turn, now))
+    }
+    return current
+  }
+
   view(now = Date.now()): PetView {
     this.prune(now)
     let activity: Activity = 'IDLE'
     const priority: Record<Activity, number> = { IDLE: 0, THINKING: 1, TALKING: 2, WORKING: 3, WAITING_APPROVAL: 4 }
     for (const turn of this.turns.values()) {
       if (turn.stoppedAt !== undefined || turn.terminal) continue
-      const next: Activity = turn.approvalUntil > now ? 'WAITING_APPROVAL'
-        : turn.workingUntil > now || [...turn.tools.values()].some(Boolean) ? 'WORKING'
-        : turn.talkingUntil > now ? 'TALKING' : 'THINKING'
+      const next = this.activity(turn, now)
       if (priority[next] > priority[activity]) activity = next
     }
     if (activity === 'IDLE' && this.replyUntil > now) return { activity: 'TALKING' }
@@ -150,8 +167,8 @@ export class PetStateMachine {
   private lastFeedbackAt = -Infinity
   private shownSequence = 0
 
-  private enqueue(kind: Feedback, now: number) {
-    this.feedback = { kind, sequence: ++this.sequence, expiresAt: now + FEEDBACK_TTL,
+  private enqueue(kind: Feedback, session: string, now: number) {
+    this.feedback = { kind, session, sequence: ++this.sequence, expiresAt: now + FEEDBACK_TTL,
       showAt: Math.max(now, this.lastFeedbackAt + FEEDBACK_GAP) }
   }
 

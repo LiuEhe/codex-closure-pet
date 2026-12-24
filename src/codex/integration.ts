@@ -64,35 +64,92 @@ export async function installCodexIntegration(executable: string, resources: str
   }
 }
 
-export async function readTurnOutcome(call: Call, threadId: string, turnId: string) {
-  const result = await call('thread/turns/list', { threadId, itemsView: 'notLoaded', limit: 10 })
-  if (!isRecord(result) || !Array.isArray(result.data)) return
-  const turn = result.data.find((entry: unknown) => isRecord(entry) && entry.id === turnId)
-  if (!isRecord(turn)) return
-  if (turn.status === 'completed' || turn.status === 'interrupted') return turn.status
-  if (turn.status === 'failed') return 'error'
+export interface TaskInfo {
+  thread: string
+  title?: string
+  running?: boolean
+  outcome?: 'completed' | 'error' | 'interrupted'
+  started?: number
+  ended?: number
+  duration?: number
 }
 
-export async function waitForTurnOutcome(call: Call, sessionId: string, turnId: string, signal: AbortSignal) {
-  let threadIds = [sessionId]
-  const delays = [0, 100, 250, 500, 850, 1250, 2000, 3000]
-  for (const [attempt, delay] of delays.entries()) {
+function millis(value: unknown, scale = 1) {
+  if (typeof value !== 'number' || value < 0 || !Number.isFinite(value) || value * scale > 8.64e15) return
+  return Math.round(value * scale)
+}
+
+async function readHeader(call: Call, threadId: string, turnId: string, signal?: AbortSignal): Promise<TaskInfo | undefined> {
+  let cursor: string | undefined
+  for (let page = 0; page < 5; page++) {
+    signal?.throwIfAborted()
+    const result = await call('thread/turns/list', { threadId, itemsView: 'notLoaded', limit: 10, ...(cursor ? { cursor } : {}) })
+    if (!isRecord(result) || !Array.isArray(result.data)) return
+    const turn = result.data.find((entry: unknown) => isRecord(entry) && entry.id === turnId)
+    if (isRecord(turn)) {
+      const ended = millis(turn.completedAt, 1000)
+      const duration = millis(turn.durationMs)
+      // A separate App Server can label another client's live turn "interrupted"
+      // until its end is persisted. Keep the metadata, but don't end live work
+      // on that provisional status. The Interrupt hook is authoritative on its own.
+      const outcome = turn.status === 'failed' ? 'error' : turn.status === 'completed' ? 'completed'
+        : turn.status === 'interrupted' && (ended !== undefined || duration !== undefined) ? 'interrupted' : undefined
+      return { thread: threadId, outcome, ...(turn.status === 'inProgress' ? { running:true } : {}), started: millis(turn.startedAt, 1000),
+        ended, duration }
+    }
+    if (typeof result.nextCursor !== 'string' || !result.nextCursor) return
+    cursor = result.nextCursor
+  }
+}
+
+export async function readTurnOutcome(call: Call, threadId: string, turnId: string) {
+  return (await readHeader(call, threadId, turnId))?.outcome
+}
+
+// A fork can share its parent's session id. Never infer the title from the
+// latest thread, a message preview, or the working directory.
+export async function resolveTurn(call: Call, session: string, turn: string, signal: AbortSignal,
+    knownThread?: string): Promise<TaskInfo | undefined> {
+  const ids = new Set([knownThread ?? session])
+  let certain = true
+  if (!knownThread) {
+    const recent = await call('thread/list', { limit: 25 }).catch(() => undefined)
+    if (isRecord(recent) && Array.isArray(recent.data)) {
+      for (const candidate of recent.data) {
+        if (isRecord(candidate) && candidate.sessionId === session && typeof candidate.id === 'string') ids.add(candidate.id)
+      }
+    } else certain = false
+  }
+  let match: TaskInfo | undefined
+  for (const id of ids) {
+    signal.throwIfAborted()
+    const row = await readHeader(call, id, turn, signal).catch(() => { certain = false; return undefined })
+    if (!row) continue
+    if (match) return
+    match = row
+  }
+  if (!match) return
+  signal.throwIfAborted()
+  if (certain) {
+    const detail = await call('thread/read', { threadId: match.thread, includeTurns: false }).catch(() => undefined)
+    const thread = isRecord(detail) ? detail.thread : undefined
+    if (isRecord(thread) && thread.id === match.thread && typeof thread.name === 'string') {
+      match.title = thread.name.trim().slice(0, 256) || undefined
+    }
+  }
+  return match
+}
+
+export async function waitForTurnOutcome(call: Call, sessionId: string, turnId: string, signal: AbortSignal,
+    found?: (info: TaskInfo) => void, knownThread?: string) {
+  for (const delay of [0, 100, 250, 500, 850, 1250, 2000, 3000]) {
     signal.throwIfAborted()
     if (delay) await pause(delay, undefined, { signal })
-    for (const threadId of threadIds) {
-      try {
-        const outcome = await readTurnOutcome(call, threadId, turnId)
-        if (outcome) return outcome
-      } catch {
-        if (signal.aborted) return
-      }
+    const row = await resolveTurn(call, sessionId, turnId, signal, knownThread)
+    if (row?.title) knownThread = row.thread
+    if (row?.outcome) {
+      found?.(row)
+      return row.outcome
     }
-    // Forks share the original session ID, but their turn history uses the fork's thread ID.
-    if (attempt !== 1 && attempt !== 4) continue
-    const recent = await call('thread/list', { limit: 25 }).catch(() => undefined)
-    if (!isRecord(recent) || !Array.isArray(recent.data)) continue
-    const related = recent.data.flatMap((thread: unknown) => isRecord(thread) &&
-      thread.sessionId === sessionId && typeof thread.id === 'string' && thread.id !== sessionId ? [thread.id] : [])
-    threadIds = [sessionId, ...new Set(related.slice(0, 4))]
   }
 }

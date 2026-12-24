@@ -63,6 +63,17 @@ test('Stop can continue the same turn and never reports success on its own', () 
   assert.equal(pet.view(6000).feedback.kind, 'COMPLETED')
 })
 
+test('resending retires pending interruption feedback even if the new Stop needs verification', () => {
+  const pet = fixture()
+  pet.event('start',100)
+  pet.event('interrupted',200)
+  pet.event('start',250,'one','b')
+  pet.event('interrupted',300,'one','a')
+  assert.deepEqual(pet.view(300),{activity:'THINKING'})
+  pet.event('stop',350,'one','b')
+  assert.deepEqual(pet.view(350),{activity:'IDLE'})
+})
+
 test('approval expires and missing terminal events recover to idle', () => {
   const pet = fixture()
   pet.event('approval', 1000)
