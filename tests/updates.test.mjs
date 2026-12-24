@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -74,7 +74,7 @@ test('manual checks work with auto off, persist and open only the canonical rele
 test('automatic schedule respects startup delay, sleep, 24h interval, opt-out and silent backoff',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now:1_800_000_000_000})
   let calls=0
-  const {start,options}=setup(t,{scheduled:true,fetcher:async()=>{
+  const {start}=setup(t,{scheduled:true,fetcher:async()=>{
     if (++calls>1) throw new Error('offline')
     return Response.json({tag_name:'v1.2.2',draft:false,prerelease:false})
   }})
@@ -100,4 +100,67 @@ test('automatic schedule respects startup delay, sleep, 24h interval, opt-out an
   await advance(1)
   assert.equal(s.view().phase,'error')
   assert.equal(calls,4)
+})
+
+test('install requires confirmation, verifies the cache again, and cleans it after upgrade',async t=>{
+  let accept=false
+  const installed=[]
+  const {start,options,r}=setup(t,{confirm:async()=>accept,install:async pkg=>installed.push(pkg)})
+  const path=join(options.directory,'updates',r.file.name)
+  const a=start()
+  a.command('check')
+  await until(a,'available')
+  assert.equal(existsSync(path),false)
+  a.command('install')
+  a.command('download')
+  await until(a,'ready')
+  a.command('install')
+  await wait(10)
+  a.close()
+  assert.equal(installed.length,0)
+  const b=start()
+  await until(b,'ready')
+  accept=true
+  writeFileSync(path,Buffer.alloc(r.file.size))
+  b.command('install')
+  await until(b,'error')
+  assert.equal(installed.length,0)
+  assert.equal(existsSync(path),false)
+  b.command('download')
+  await until(b,'ready')
+  b.command('install')
+  b.command('install')
+  await until(b,'installing')
+  assert.equal(installed.length,1)
+  b.close()
+  const c=start()
+  await until(c,'error')
+  assert.equal(c.view().retry,'install')
+  c.close()
+  options.current='1.2.3'
+  assert.equal(start().view().phase,'idle')
+  assert.equal(existsSync(path),false)
+})
+
+test('cancel, interrupted or oversized transfers leave no runnable file',async t=>{
+  const {start,options,r}=setup(t)
+  const a=start()
+  a.command('check')
+  await until(a,'available')
+  const path=join(options.directory,'updates',r.file.name)
+  options.fetcher=async(_,init)=>new Promise((_,reject)=>{
+    init.signal.addEventListener('abort',()=>reject(init.signal.reason))
+    init.signal.throwIfAborted()
+  })
+  a.command('download')
+  await wait(20)
+  a.command('cancel')
+  await until(a,'available')
+  for(const length of [0,1025,1024]) {
+    options.fetcher=async()=>new Response(Buffer.alloc(length))
+    a.command('download')
+    await until(a,'error')
+    assert.equal(existsSync(path),false)
+    assert.equal(existsSync(path+'.part'),false)
+  }
 })
