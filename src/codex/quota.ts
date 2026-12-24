@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { isRecord } from '../main/settings.js'
 import type { Call } from './app-server.js'
 
@@ -8,6 +9,7 @@ interface QuotaWindow {
 }
 
 export interface Quota {
+  owner?: string
   updatedAt: number
   resetCards?: number
   windows: QuotaWindow[]
@@ -17,7 +19,7 @@ export interface Quota {
 function quotaWindow(source: unknown): QuotaWindow | undefined {
   if (!isRecord(source) || typeof source.usedPercent !== 'number' || !Number.isFinite(source.usedPercent)) return
   return {
-    remaining: Math.round(Math.max(0, Math.min(100, 100 - source.usedPercent))),
+    remaining: source.usedPercent >= 100 ? 0 : Math.max(1, Math.min(100, Math.round(100 - source.usedPercent))),
     duration: typeof source.windowDurationMins === 'number' && Number.isSafeInteger(source.windowDurationMins) &&
       source.windowDurationMins > 0
       ? source.windowDurationMins : undefined,
@@ -50,6 +52,9 @@ export async function queryQuota(call: Call) {
   if (account.account.type !== 'chatgpt') throw new Error('当前 Codex 登录方式没有可查询的 ChatGPT 额度。')
   const quota = parseQuota(await call('account/rateLimits/read', { excludeResetCreditDetails: true }))
   if (!quota.windows.length && quota.credits === undefined && quota.resetCards === undefined) throw new Error('Codex 此次未返回可显示的额度。')
+  if (typeof account.userId === 'string' && account.userId) {
+    quota.owner = createHash('sha256').update(JSON.stringify([account.userId, account.account.workspaceName])).digest('hex')
+  }
   return quota
 }
 
@@ -77,15 +82,47 @@ export function quotaAlerts(quota: Quota, history: AlertHistory) {
     const last = history[duration]
     const level = remaining === 0 ? 0 : remaining <= 10 ? 10 : remaining <= 20 ? 20 : undefined
     const expiresAt = Math.min(quota.updatedAt + 60_000, resetsAt ? resetsAt * 1000 : Infinity)
-    if (level === undefined || expiresAt <= quota.updatedAt) { delete history[duration]; continue }
+    if (expiresAt <= quota.updatedAt) continue
+    if (level === undefined) { delete history[duration]; continue }
     const same = !last?.resetsAt || !resetsAt || last.resetsAt === resetsAt
     if (same && last && last.level < level) continue
     const notify = !same || !last || last.level > level
     if (notify) history[duration] = { level, resetsAt }
     const label = duration === 300 ? '5小时额度' : '周额度'
-    const text = '博士，' + label + (level === 0 ? '已用尽（0%），休息一下吧！'
-      : '只剩' + remaining + (level === 10 ? '%，快用完了哦！' : '%啦～'))
+    const text = '博士，' + label + (level === 0 ? '已用尽（0%）。' : '只剩' + remaining + '%。') +
+      (level === 0 && resetsAt ? new Date(resetsAt * 1000).toLocaleString('zh-CN', {
+        month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit',
+      }) + '预计重置。' : '')
     alerts.push({ duration, remaining, text, expiresAt, notify })
   }
   return alerts.sort((a, b) => Number(a.remaining !== 0) - Number(b.remaining !== 0))
+}
+
+type Alert = ReturnType<typeof quotaAlerts>[number]
+export type QuotaNotice = Alert & { recovery?: number[] }
+
+export function quotaNotices(quota: Quota, history: AlertHistory, prior?: QuotaNotice): QuotaNotice[] {
+  const fresh = quota.windows.filter(w => (w.duration === 300 || w.duration === 10080) &&
+    (!w.resetsAt || w.resetsAt * 1000 > quota.updatedAt))
+  const recovered = fresh.filter(w => w.remaining > 0 && history[w.duration!]?.level === 0)
+  for (const w of recovered) delete history[w.duration!]
+  const notices: QuotaNotice[] = quotaAlerts({...quota, windows:fresh}, history)
+    .filter(a => !recovered.some(w => w.duration === a.duration))
+  const notify = recovered.length > 0
+  if (!notify && prior?.recovery && prior.expiresAt > quota.updatedAt) {
+    const stillValid = fresh.filter(w => w.remaining > 0 && prior.recovery!.includes(w.duration!))
+    if (stillValid.length === prior.recovery.length) recovered.push(...stillValid)
+  }
+  if (recovered.length) {
+    const summary = [300,10080].map(duration => {
+      const w = fresh.find(item => item.duration === duration)
+      const label = duration === 300 ? '5小时额度' : '周额度'
+      if (!w) return label + '暂未查到'
+      return label + (recovered.includes(w) ? '恢复到' : '剩余') + w.remaining + '%'
+    })
+    notices.unshift({duration:0, remaining:recovered[0].remaining, recovery:recovered.map(w => w.duration!),
+      text:'博士，' + summary.join('，') + '。', notify,
+      expiresAt: Math.min(notify ? quota.updatedAt + 60_000 : prior!.expiresAt, ...fresh.map(w => w.resetsAt ? w.resetsAt * 1000 : Infinity))})
+  }
+  return notices
 }

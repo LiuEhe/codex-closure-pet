@@ -25,6 +25,7 @@ export interface Settings {
   position?: Point
   alwaysOnTop: boolean
   autoStart: boolean
+  quotaOwner?: string
   alerts?: Record<string, { level: number; resetsAt?: number }>
 }
 
@@ -75,6 +76,7 @@ export function loadSettings(file: string, log: (message: string) => void): Sett
     return {
       appearance: parseAppearance(value.appearance) ?? settings.appearance,
       position: parsePoint(value.position),
+      quotaOwner: typeof value.quotaOwner === 'string' && /^[a-f0-9]{64}$/.test(value.quotaOwner) ? value.quotaOwner : undefined,
       alerts: parseAlerts(value.alerts),
       alwaysOnTop: typeof value.alwaysOnTop === 'boolean' ? value.alwaysOnTop : true,
       autoStart: value.autoStart === true,
