@@ -108,6 +108,10 @@ jobs:
 
       - name: Build installer with bundled materials
         if: github.event_name != 'pull_request'
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          REQUIRE_UPDATE_KEYS: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
         run: npm run ${{ matrix.command }}
 
       - name: Verify packaged first launch and plugin
@@ -124,10 +128,45 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  sign:
+    name: Sign stable update files
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    environment: release-signing
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Sign verified installers without installing dependencies
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: node scripts/update-signing.mjs sign installers "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: update-signatures
+          path: installers/update.json*
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish GitHub Release
-    needs: build
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, sign]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.build.result == 'success' && (needs.sign.result == 'success' || contains(github.ref_name, '-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -139,6 +178,11 @@ jobs:
           path: installers
           merge-multiple: true
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.sign.result == 'success'
+        with:
+          name: update-signatures
+          path: installers
       - name: Check all installers and publish the existing tag
         working-directory: installers
         env:
@@ -154,7 +198,12 @@ jobs:
           done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           flags=()
-          if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "$version" == *-* ]]; then
+            flags+=(--prerelease)
+          else
+            test -s update.json && test -s update.json.sig || exit 1
+            files+=(update.json update.json.sig)
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes --title "可露希尔桌宠 $GITHUB_REF_NAME" \
             --notes "安装包已内置角色素材和 Codex 插件。Windows 版未签名，macOS 版未经公证。校验值见 SHA256SUMS.txt。" \

@@ -1,4 +1,5 @@
 appId: io.codexclosurepet.desktop
+beforePack: packaging/before-pack.cjs
 productName: Codex Closure Pet
 artifactName: Codex-Closure-Pet-${version}-${arch}-Setup.${ext}
 directories:
