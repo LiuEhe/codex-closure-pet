@@ -2,7 +2,10 @@ import { dialog } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import { existsSync } from 'node:fs'
 import { findCodexExecutable, sharedServer } from '../codex/app-server.js'
-import { installCodexIntegration, waitForTurnOutcome } from '../codex/integration.js'
+import { join } from 'node:path'
+import { TaskBook } from './task-book.js'
+import type { TaskInfo } from '../codex/integration.js'
+import { installCodexIntegration, resolveTurn, waitForTurnOutcome } from '../codex/integration.js'
 import { queryQuota } from '../codex/quota.js'
 import { monitorQuota, type QuotaState } from '../codex/quota-monitor.js'
 import type { Event } from '../bridge/events.js'
@@ -11,8 +14,6 @@ export function createCodexMenu(directory: string, resources: string, ingestOutc
     openSettings: () => void, showQuota: (state: QuotaState) => void,
     log: (message: string) => void) {
   const lifetime = new AbortController()
-  const checks = new Map<string, AbortController>()
-  const stopTimes = new Map<string, number>()
   let executable: Promise<string> | undefined
   let connecting = false
 
@@ -53,19 +54,22 @@ export function createCodexMenu(directory: string, resources: string, ingestOutc
   }, log)
   const quota = monitorQuota(() => server.run(queryQuota), showQuota, lifetime.signal)
 
-  async function confirm(session: string, turn: string, check: AbortSignal) {
-    const signal = AbortSignal.any([lifetime.signal, check, AbortSignal.timeout(12000)])
-    try {
-      const start = Date.now()
-      const outcome = await server.run(call => waitForTurnOutcome(call, session, turn, signal))
-      if (outcome && !signal.aborted) {
-        log('Codex 终态核对 ' + (Date.now() - start) + 'ms')
-        ingestOutcome({ kind: outcome, session, turn, sentAt: Date.now() })
-      }
-    } catch { /* Unverified outcomes do not produce feedback. */ }
-  }
+  const tasks = new TaskBook(join(directory, 'tasks.json'), (task, stop, signal) => server.run(async call => {
+    signal.throwIfAborted()
+    if (!stop) return resolveTurn(call, task.session, task.turn, signal, task.thread)
+    let result: TaskInfo | undefined
+    const start = Date.now()
+    await waitForTurnOutcome(call, task.session, task.turn, signal, info => { result = info }, task.thread)
+    if (result) log('Codex 终态核对 ' + (Date.now() - start) + 'ms')
+    return result
+  }), (event, stopped) => {
+    if ('turn' in event) active.delete(JSON.stringify([event.session, event.turn]))
+    ingestOutcome(event)
+    if (!stopped) quota.afterTurn()
+  }, log)
 
   function observe(event: Event) {
+    tasks.observe(event)
     if (!('turn' in event)) {
       for (const key of active.keys()) if (JSON.parse(key)[0] === event.session) {
         active.delete(key)
@@ -74,47 +78,24 @@ export function createCodexMenu(directory: string, resources: string, ingestOutc
       return
     }
     const key = JSON.stringify([event.session, event.turn])
-    const pending = checks.get(key)
-    const terminal = event.kind === 'completed' || event.kind === 'interrupted' || event.kind === 'error'
     if (event.kind === 'start' || event.kind === 'model-start') {
-      if (pending && event.sentAt <= (stopTimes.get(key) ?? 0)) return
-      if (pending) {
-        pending.abort()
-        checks.delete(key)
-        stopTimes.delete(key)
-      }
       if (!active.has(key)) void server.run(async () => {}).catch(() => {})
       active.set(key, event.sentAt)
       if (active.size > 128) active.delete(active.keys().next().value!)
     }
     if (event.kind === 'stop' && event.sentAt < (active.get(key) ?? 0)) return
-    if (terminal || event.kind === 'stop') {
+    if (['completed','interrupted','error','stop'].includes(event.kind)) {
       active.delete(key)
       quota.afterTurn()
     }
-    if (terminal) {
-      pending?.abort()
-      checks.delete(key)
-      stopTimes.delete(key)
-      return
-    }
-    if (event.kind !== 'stop' || pending || checks.size >= 3) return
-    const entry = new AbortController()
-    checks.set(key, entry)
-    stopTimes.set(key, event.sentAt)
-    void confirm(event.session, event.turn, entry.signal).finally(() => {
-      if (checks.get(key) === entry) {
-        checks.delete(key)
-        stopTimes.delete(key)
-      }
-    })
   }
 
   const entries: MenuItemConstructorOptions[] = [
     { label: '连接 Codex…', click: () => void connect() },
     { label: '查看 Codex 额度…', click: () => openSettings() },
   ]
-  return { entries, observe, refresh: quota.refresh, setActive: quota.setActive, close() {
+  return { entries, observe, tasks, refresh: quota.refresh, setActive: quota.setActive, close() {
+    tasks.close()
     lifetime.abort()
     server.close()
   } }

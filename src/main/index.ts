@@ -1,4 +1,4 @@
-import { app, Menu, Tray, nativeImage } from 'electron'
+import { app, Menu, Tray, nativeImage, powerMonitor } from 'electron'
 import { appendFileSync, mkdirSync, statSync, truncateSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { registerResources } from './resources.js'
@@ -9,7 +9,7 @@ import { PetStateMachine } from '../pet/state-machine.js'
 import { openBridge } from '../bridge/server.js'
 import type { Event } from '../bridge/events.js'
 import { prepareMaterialDirectory } from './material-setup.js'
-import { quotaAlerts } from '../codex/quota.js'
+import { quotaNotices } from '../codex/quota.js'
 import { startReminders, type TimerView } from './reminders.js'
 import { createCodexMenu } from './codex-menu.js'
 
@@ -62,12 +62,13 @@ async function start() {
   if (icon.isEmpty()) throw new Error('Cannot load the Closure Pet application icon')
 
   registerResources(materialRoot)
-  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon, () => void codexMenu.refresh())
+  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon,
+    () => void codexMenu.refresh(), () => codexMenu.tasks.summary())
   const { win, send } = desktop
   function publish() {
     const next = machine.view()
     if (next.activity === snapshot.activity && next.feedback?.sequence === snapshot.feedback?.sequence) return
-    codexMenu.setActive(next.activity !== 'IDLE')
+    codexMenu.setActive(next.activity !== 'IDLE' || codexMenu.tasks.summary().count > 0)
     snapshot = next
     send('pet:view', next)
   }
@@ -75,16 +76,47 @@ async function start() {
     machine.ingest(event)
     publish()
   }
+  let firstReading = true
+  let recovery: import('../codex/quota.js').QuotaNotice | undefined
   const codexMenu = createCodexMenu(directory, app.isPackaged ? process.resourcesPath : app.getAppPath(), ingest,
     () => desktop.openSettings(), state => {
-      desktop.panelSend('panel:quota', state)
-      if (!state.quota || state.loading || !settings.appearance.quotaAlerts || !settings.appearance.bubble) return
+      const quota = state.quota
+      desktop.panelSend('panel:quota', {...state, quota: quota && {...quota, owner:undefined}})
+      if (!quota || state.loading) return
+      if (quota.owner) codexMenu.tasks.identify(quota.owner)
+      if (settings.quotaOwner !== quota.owner || (firstReading && !quota.owner)) {
+        settings.alerts = {}
+        recovery = undefined
+        settings.quotaOwner = quota.owner
+        send('pet:alert', [])
+        save()
+      }
+      firstReading = false
       const history = settings.alerts ??= {}
       const before = JSON.stringify(history)
-      send('pet:alert', quotaAlerts(state.quota, history))
+      const alerts = quotaNotices(quota, history, recovery)
+      recovery = alerts.find(item => item.recovery)
+      if (settings.appearance.quotaAlerts && settings.appearance.bubble) send('pet:alert', alerts)
       if (before !== JSON.stringify(history)) save()
     }, log)
   const stateTimer = setInterval(publish, 60)
+  let tasksRevision = -1
+  function syncTasks() {
+    const book = codexMenu.tasks
+    book.tick(machine.activities())
+    if (tasksRevision === book.revision) return
+    tasksRevision = book.revision
+    const summary = book.summary()
+    codexMenu.setActive(snapshot.activity !== 'IDLE' || summary.count > 0)
+    send('pet:tasks', summary)
+  }
+  const taskTimer = setInterval(syncTasks, 500)
+  function resume() {
+    codexMenu.tasks.retryPending()
+    syncTasks()
+    void codexMenu.refresh()
+  }
+  powerMonitor.on('resume', resume)
   let closing = false
   let closeBridge: (() => void) | undefined
   let retry: NodeJS.Timeout | undefined
@@ -94,6 +126,7 @@ async function start() {
         if (event.kind === 'stop' || event.kind === 'start') log('Codex ' + event.kind + ' 投递 ' + (Date.now() - event.sentAt) + 'ms')
         ingest(event)
         codexMenu.observe(event)
+        syncTasks()
       }, log)
       if (closing) closeBridge()
     } catch {
@@ -199,6 +232,8 @@ async function start() {
   app.once('will-quit', () => {
     closing = true
     clearInterval(stateTimer)
+    clearInterval(taskTimer)
+    powerMonitor.off('resume', resume)
     clearTimeout(demoTimer)
     clearTimeout(retry)
     reminders.close()

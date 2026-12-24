@@ -10,7 +10,7 @@ import { page, settingsPage } from './resources.js'
 
 export function createPetWindow(settings: Settings, save: () => void, view: () => PetView,
     log: (message: string) => void, forceCanvas: boolean, icon: NativeImage,
-    refreshQuota: () => void) {
+    refreshQuota: () => void, summary: () => unknown) {
   type Tab = 'pet' | 'reminders' | 'timer'
   let tab: Tab = 'pet'
   let panelHeight = initialPanelHeight
@@ -241,7 +241,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (!trusted(event)) throw new Error('Invalid renderer')
     ready = true
     previousPointer = null
-    return { appearance: settings.appearance, left: leftSide(), view: view(), timer: reminders?.snapshot().pomodoro }
+    return { appearance: settings.appearance, left: leftSide(), view: view(), tasks: summary(), timer: reminders?.snapshot().pomodoro }
   })
   listen('pet:hit', (value) => {
     if (typeof value !== 'boolean' || !win.isVisible()) return
