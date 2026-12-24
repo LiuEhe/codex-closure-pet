@@ -1,5 +1,6 @@
 appId: io.codexclosurepet.desktop
 beforePack: packaging/before-pack.cjs
+afterPack: packaging/after-pack.cjs
 productName: Codex Closure Pet
 artifactName: Codex-Closure-Pet-${version}-${arch}-Setup.${ext}
 directories:
@@ -48,6 +49,7 @@ mac:
     - from: packaging/app-icon.png
       to: app-icon.png
 nsis:
+  guid: e0ff68d1-aecc-523e-8eca-0a1566d39d7d
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

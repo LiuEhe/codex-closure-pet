@@ -92,6 +92,7 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
   powerMonitor.on('resume', resume)
   return {
     command,
+    checkpoint: () => service.checkpoint(Date.now()),
     snapshot: () => service.snapshot(),
     acknowledge(id: string, shown: boolean) {
       if (sending?.id !== id || native) return

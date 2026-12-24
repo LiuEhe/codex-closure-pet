@@ -1,5 +1,8 @@
-import { app, Menu, Tray, nativeImage, powerMonitor } from 'electron'
-import { appendFileSync, mkdirSync, statSync, truncateSync } from 'node:fs'
+import { app, dialog, Menu, Tray, nativeImage, powerMonitor, shell } from 'electron'
+import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync } from 'node:fs'
+import { Updates } from '../updates/service.js'
+import { UpdateError } from '../updates/release.js'
+import { installWindows } from '../updates/windows.js'
 import { join, resolve } from 'node:path'
 import { registerResources } from './resources.js'
 import { createPetWindow } from './window.js'
@@ -49,7 +52,8 @@ async function start() {
   function flush() {
     clearTimeout(saveTimer)
     saveTimer = undefined
-    try { writeJson(settingsPath, settings) } catch { log('保存桌宠设置失败') }
+    try { writeJson(settingsPath, settings); return true }
+    catch { log('保存桌宠设置失败'); return false }
   }
   function save() {
     clearTimeout(saveTimer)
@@ -113,6 +117,7 @@ async function start() {
   }
   const taskTimer = setInterval(syncTasks, 500)
   function resume() {
+    updates.resume()
     codexMenu.tasks.retryPending()
     syncTasks()
     void codexMenu.refresh()
@@ -229,12 +234,50 @@ async function start() {
     tray.setContextMenu(menu)
   }
   updateTimer(reminders.snapshot().pomodoro)
+  let key = ''
+  if (app.isPackaged) {
+    try { key = JSON.parse(readFileSync(join(app.getAppPath(), 'build', 'update-keys.json'), 'utf8')).manifest }
+    catch { log('此构建未提供更新公钥') }
+  }
+  const updates = new Updates({
+    current:app.getVersion(), key, directory, log, fetcher:fetch, target:process.platform + '-' + process.arch,
+    scheduled:app.isPackaged && !process.env.CLOSURE_PET_TEST_DATA,
+    open:url => shell.openExternal(url),
+    publish(state) {
+      const changed = updateLabel(updateState) !== updateLabel(state)
+      updateState = state
+      desktop.panelSend('panel:updates', state)
+      if (changed) refreshMenu()
+    },
+    async confirm(version) {
+      const details = ['安装期间桌宠将暂时退出，完成后重新启动。']
+      if (timing.running) details.push('当前计时将暂停，重启后可继续。')
+      if (codexMenu.tasks.summary().count || snapshot.activity !== 'IDLE') details.push('Codex 仍有活动任务，期间桌宠可能错过事件。')
+      const result = await dialog.showMessageBox({type:'question',title:'桌宠更新',message:'安装 v' + version + ' 并重启桌宠？',
+        detail:details.join('\n'),buttons:['稍后安装','安装并重启'],cancelId:0,defaultId:0})
+      return result.response === 1
+    },
+    async install(pkg, path) {
+      if (!app.isPackaged) throw new UpdateError('开发环境无法安装更新。')
+      if (!flush() || !reminders.checkpoint() || !codexMenu.tasks.checkpoint()) {
+        throw new UpdateError('无法保存当前数据，已暂停安装。')
+      }
+      if (process.platform !== 'win32') throw new UpdateError('本机暂不支持安装。')
+      await installWindows(process.resourcesPath, pkg, path)
+      app.quit()
+    },
+  })
+  desktop.attachUpdates(updates)
+  updateState = updates.view()
+  if (updateState.version) refreshMenu()
+  updates.start()
   tray.on('double-click', show)
   app.on('second-instance', show)
   if (mac) app.on('activate', show)
   app.on('window-all-closed', () => app.quit())
   app.once('will-quit', () => {
     closing = true
+    updates.close()
     clearInterval(stateTimer)
     clearInterval(taskTimer)
     powerMonitor.off('resume', resume)

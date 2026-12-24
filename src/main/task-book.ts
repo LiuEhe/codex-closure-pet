@@ -271,6 +271,11 @@ export class TaskBook {
         ? Math.min(...active.map(t => t.data.started!)) : undefined}
   }
 
+  checkpoint() {
+    this.flush()
+    return !this.dirty
+  }
+
   close() {
     this.closed = true
     for (const task of this.tasks.values()) task.check?.abort()

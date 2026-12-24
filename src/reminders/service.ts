@@ -121,6 +121,12 @@ export class ReminderService {
     this.save(now)
   }
 
+  checkpoint(now: number) {
+    this.tick(now)
+    this.save(now)
+    return !this.warning
+  }
+
   suspend(now: number) {
     if (this.suspended) return
     this.tick(now)
