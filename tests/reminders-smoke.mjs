@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
+import { lines } from '../build/pet/dialogue.js'
+
 export async function testReminders({win, js, root, until, signal, menu}) {
   let panel
   const evaluate = code => panel.webContents.executeJavaScript(code)
@@ -24,6 +26,7 @@ export async function testReminders({win, js, root, until, signal, menu}) {
       console.log(name, 'overflow', metrics)
     }
   }
+  assert.ok(!menu().items.some(item => item.label === '今日任务'))
   const trayClick = label => menu().items.find(item => item.label.startsWith(label)).click()
   const open = async label => {
     if (label) trayClick(label)
@@ -94,7 +97,10 @@ export async function testReminders({win, js, root, until, signal, menu}) {
     await pause(1100)
     await open()
     await select('reminders')
-    await until(() => evaluate('byId("messages").textContent.includes("休息一下吧")'), 'unavailable notification saved')
+    await until(async () => {
+      const text = await evaluate('byId("messages").textContent')
+      return lines.shortBreak.some(line => text.includes(line))
+    }, 'unavailable notification saved')
     await click('read-all')
     await until(() => evaluate('byId("inbox").hidden'), 'clear unread')
     await select('timer')
@@ -136,11 +142,12 @@ export async function testReminders({win, js, root, until, signal, menu}) {
     Notification.isSupported = () => true
     await schedule('完成时提醒')
     await signal('completed', undefined, 'result')
-    await until(() => js('document.querySelector("#closure-pet-bubble")?.textContent.includes("这一轮完成")'), 'task result')
+    const success = async () => lines.success.includes((await js('document.querySelector("#closure-pet-bubble")?.textContent || ""')).replaceAll('\n',''))
+    await until(success, 'task result')
     advance += 61000
     await until(() => native, 'result takes priority')
     assert.deepEqual(native, { body:'完成时提醒', silent:true })
-    assert.ok(await js('document.querySelector("#closure-pet-bubble").textContent.includes("这一轮完成")'))
+    assert.ok(await success())
     await close()
     console.log('Reminder, water, focus, sleep and notification fallback passed')
   } finally {

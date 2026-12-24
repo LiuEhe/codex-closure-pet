@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isRecord, writeJson } from '../main/settings.js'
+import { say } from '../pet/dialogue.js'
 import { Pomodoro, type Notice } from './pomodoro.js'
 import { defaultWater, dueReminders, nextWater, parseReminder, parseWater, type Reminder } from './schedule.js'
 
 export type Delivery = Notice & { id: string; at: number }
 export type Destination = 'bubble' | 'system' | 'unread'
-const drinks = ['博士，该喝水啦～', '工作再忙也要记得喝水哦！', '博士，休息一下，喝口水吧！']
 
 function parseDelivery(value: unknown): value is Delivery {
   return isRecord(value) && typeof value.id === 'string' && typeof value.at === 'number' &&
@@ -85,7 +85,7 @@ export class ReminderService {
     if (phase) notices.push(phase)
     if (this.waterAt !== null && this.waterAt <= now) {
       this.waterAt = nextWater(this.water, now)
-      notices.push({ title: '喝水提醒', text: drinks[Math.floor(Math.random() * drinks.length)], happy: false })
+      notices.push({ title: '喝水提醒', text: say('water'), happy: false })
     }
     for (const notice of notices) this.queue.push({ ...notice, id: randomUUID(), at: now })
     if (zoneChanged || notices.length || day !== this.pomodoro.state.today.day ||

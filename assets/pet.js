@@ -503,7 +503,7 @@
     scheduleIdle()
   }
   function blocked() {
-    return document.hidden || panelOpen || drag || nearPet() || latestView.activity !== 'IDLE' ||
+    return document.hidden || panelOpen || drag || nearPet() || tasks.count || latestView.activity !== 'IDLE' ||
       deferredFeedback || (layers.overlay && !pet.segment?.autonomous)
   }
   async function wander() {
@@ -560,6 +560,12 @@
 
   var alertQueue = []
   var visibleQuota
+  var dialogue
+  var quotaPhrase = ''
+  function quotaMessage(alert) {
+    var facts = alert.recovery ? alert.text.replace('，周额度', '，\n周额度') : alert.text
+    return facts + '\n' + quotaPhrase
+  }
   var talkingSince = 0
   function updateAlerts(alerts) {
     if (!settings.bubble || !settings.quotaAlerts) alerts = []
@@ -571,14 +577,15 @@
       if (!current || current.notify || (current.remaining && alertQueue[0]?.remaining === 0)) hideBubble()
       else {
         visibleQuota = current
-        bubbleEventText = current.text
+        bubbleEventText = quotaMessage(current)
         refreshBubble()
       }
     }
   }
   function showQuotaAlert() {
     if (bubbleShown && bubbleOwner === 'quota' && visibleQuota.expiresAt <= Date.now()) hideBubble()
-    if (!alertQueue.length || bubbleShown || document.hidden || drag || deferredFeedback ||
+    if (!alertQueue.length || (bubbleShown && bubbleOwner !== 'info' && bubbleOwner !== 'chat') ||
+        document.hidden || drag || deferredFeedback ||
         latestView.activity === 'WAITING_APPROVAL') return
     // Leave room for the short reply immediately before completion feedback.
     if (latestView.activity === 'TALKING' && Date.now() - talkingSince < 1600) return
@@ -586,12 +593,31 @@
       var alert = alertQueue.shift()
       if (alert.expiresAt <= Date.now()) continue
       visibleQuota = alert
-      showBubble(alert.text, 4800, 'quota')
+      quotaPhrase = dialogue.say(alert.recovery ? 'restored' : alert.remaining === 0 ? 'empty'
+        : alert.remaining <= 10 ? 'urgent' : 'low')
+      showBubble(quotaMessage(alert), 5200, 'quota')
       return
     }
   }
+  var nextChat = 0
+  var lastGreeting = ''
+  function idleChat() {
+    var now = performance.now()
+    if (now < nextChat) return
+    nextChat = now + (15 + Math.random() * 15) * 60000
+    if (!settings.bubble || blocked() || bubbleShown || motion || pet.segment ||
+        (timerView?.running && timerView.phase === 'focus')) return
+    var date = new Date()
+    var greeting = dialogue.greeting(date)
+    var key = date.toDateString() + greeting
+    var scene = lastGreeting !== key ? dialogue.specialDay(date) || greeting
+      : Math.random() < 0.15 ? 'stretch' : Math.random() < 0.3 ? 'shop' : 'idle'
+    lastGreeting = key
+    showBubble(dialogue.say(scene), 5200, 'chat')
+  }
   function idleActions() {
     showQuotaAlert()
+    idleChat()
     if (blocked()) {
       if (motion || pet.segment?.autonomous) cancelMotion()
       return
@@ -612,6 +638,8 @@
     return p.x >= rect.left && p.x < rect.right && p.y >= rect.top && p.y < rect.bottom
   }
 
+  var clicks = 0
+  var lastClick = 0
   var drag = null
   window.addEventListener('pointerdown', function (event) {
     if (phase !== 'running' || event.button !== 0) return
@@ -636,6 +664,7 @@
 
   function cancelDrag() {
     if (!drag) return
+    clicks = 0
     clearTimeout(drag.captureTimer)
     drag = null
     api.drag('cancel')
@@ -659,9 +688,18 @@
     // main 清除 hit 状态后重新同步，避免停在刚松开的角色上时被穿透。
     lastHit = false
     updateHit({ x: event.clientX, y: event.clientY })
-    if (!moved && !pet.segment) {
-      playSegment()
-      showBubble()
+    if (moved || panelOpen || (bubbleShown && ['notice','quota','codex'].includes(bubbleOwner))) {
+      clicks = 0
+    } else if (tasks.count || latestView.activity !== 'IDLE') {
+      clicks = 0
+      showBubble(taskSummary() || activityLabels[latestView.activity], 5200)
+    } else {
+      if (!pet.segment) playSegment()
+      var now = performance.now()
+      clicks = now - lastClick < 1500 ? clicks + 1 : 1
+      lastClick = now
+      var scene = clicks === 1 && Math.random() < 0.25 ? dialogue.greeting(new Date()) : dialogue.clickScene(clicks)
+      showBubble(dialogue.say(scene), 5200)
     }
     resumeAfterDrag()
   })
@@ -885,7 +923,8 @@
       var ch = text.charAt(i)
       if (cur && measureText(cur + ch) > maxWidth) {
         if (lastSpace > 0 && measureText(cur.slice(0, lastSpace)) > maxWidth * 0.45) {
-          out.push(cur.slice(0, lastSpace))
+          // Keep the separator so removing soft line breaks restores the original message.
+          out.push(cur.slice(0, lastSpace + 1))
           cur = cur.slice(lastSpace + 1) + ch
         } else {
           out.push(cur)
@@ -969,6 +1008,21 @@
     bubbleTextEl.textContent = lines.join('\n')
   }
 
+  var tasks = {count: 0, approvals: 0}
+  function taskSummary() {
+    if (!tasks.count) return
+    var active = tasks.count - tasks.approvals
+    var parts = []
+    if (tasks.approvals) parts.push(tasks.approvals + '项等你确认')
+    if (active) parts.push(active + '项正在执行')
+    var seconds = 0
+    if (tasks.since) {
+      seconds = Math.max(0, Math.floor((Date.now() - tasks.since) / 1000))
+      parts.push((tasks.count > 1 ? '最长' : '') + '已用' + (seconds < 60 ? seconds + '秒' : Math.floor(seconds / 60) + '分钟'))
+    }
+    var scene = dialogue.workScene(tasks.approvals ? 'WAITING_APPROVAL' : latestView.activity, tasks.count, seconds)
+    return parts.join('，') + '。\n' + dialogue.say(scene)
+  }
   var activityLabels = {
     IDLE: '等候博士的指示~', THINKING: '正在思考', WORKING: '正在使用工具',
     TALKING: '正在回答', WAITING_APPROVAL: '等博士确认'
@@ -1084,9 +1138,9 @@
   var displayedActivity = 'IDLE'
   var deferredFeedback = null
   var feedbackVisuals = {
-    COMPLETED: ['Happy', '这一轮完成啦！', 'coin'],
-    INTERRUPTED: ['Sad_Begin', '欸？怎么突然掐断了？', 'turnfail'],
-    ERROR: ['Sad_Begin', '啧，这次出错了博士……', 'turnfail']
+    COMPLETED: ['Happy', 'success', 'coin'],
+    INTERRUPTED: ['Sad_Begin', 'interrupted', 'turnfail'],
+    ERROR: ['Sad_Begin', 'error', 'turnfail']
   }
 
   function renderFeedback() {
@@ -1098,15 +1152,19 @@
     if (!visual) return
     lastFeedback = feedback.sequence
     if (visual[0]) playOverlay(visual[0])
-    showBubble(visual[1], 2600, 'codex')
+    showBubble(dialogue.say(visual[1]), 3600, 'codex')
     if (visual[2]) playSound(visual[2])
   }
 
   function applyView(view) {
     latestView = view
-    if (view.activity !== 'IDLE' || view.feedback) {
+    if (view.activity !== 'IDLE' || view.feedback?.sequence > lastFeedback) {
+      clicks = 0
+      if (bubbleShown && (bubbleOwner === 'chat' ||
+          (bubbleOwner === 'codex' && view.activity !== 'IDLE' && view.activity !== displayedActivity))) hideBubble()
       cancelMotion()
-      if (noticeAnimation) {
+      // A newly submitted turn takes over immediately, even mid-result.
+      if (noticeAnimation || (view.activity !== 'IDLE' && (layers.overlay === 'Sad_Begin' || layers.overlay === 'Happy'))) {
         noticeAnimation = false
         layers.overlay = null
         pet.segment = null
@@ -1120,7 +1178,7 @@
       : view.activity === 'WAITING_APPROVAL' ? 'Special_A'
       : view.activity === 'THINKING' || view.activity === 'WORKING' ? 'Special_B' : null
     deferredFeedback = view.feedback?.sequence > lastFeedback ? view.feedback : null
-    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(activityLabels.WAITING_APPROVAL, 3600, 'codex')
+    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(dialogue.say('approval'), 3600, 'codex')
     renderFeedback()
     syncAnimation(false)
   }
@@ -1156,13 +1214,15 @@
     var graphicsBoot = false
     try {
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
+      dialogue = await import('/dialogue.js')
+      nextChat = performance.now() + (15 + Math.random() * 15) * 60000
       api.onPointer(function (point) { pointer = point; updateHit() })
       api.onMirror(function (left) { displayLeft = left; resolveFlip() })
       api.onTimer(function (timer) { timerView = timer; drawTimer() })
       api.onNotice(onNotice)
       api.onNoticeSound(function (happy) { playSound(happy ? 'coin' : 'click') })
       api.onCancelMotion(cancelMotion)
-      api.onPanel(function (open) { panelOpen = open; cancelMotion() })
+      api.onPanel(function (open) { panelOpen = open; clicks = 0; cancelMotion() })
       api.onAppearance(function (value) {
         var preview = value.sound && !settings.sound
         Object.assign(settings, value)
@@ -1172,11 +1232,13 @@
         layout(); resolveFlip(); applyOpacity()
       })
       api.onAlert(updateAlerts)
+      api.onTasks(function (value) { tasks = value })
       scheduleIdle()
       var initial = await api.initialize()
       Object.assign(settings, initial.appearance)
       displayLeft = initial.left
       latestView = initial.view
+      tasks = initial.tasks
       timerView = initial.timer
       api.onView(applyView)
 

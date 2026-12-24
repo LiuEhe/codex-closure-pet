@@ -6,6 +6,8 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
+import { lines, greeting } from '../build/pet/dialogue.js'
+
 const root = resolve(import.meta.dirname, '..')
 const scratch = process.env.CLOSURE_PET_TEST_DATA
 if (!scratch) throw new Error('Run this harness via npm run test:electron')
@@ -92,7 +94,10 @@ async function smoke() {
       const base = file.includes('/') ? packagedResources : appRoot
       assert.deepEqual(await readFile(join(base, file)), await readFile(join(root, file)), file)
     }
-    console.log('Packaged version, plugin and notices verified. Bundled assets rendered without an import prompt.')
+    for (const file of ['build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js']) {
+      assert.deepEqual(await readFile(join(appRoot,file)),await readFile(join(root,file)),file)
+    }
+    console.log('Packaged version, plugin, notices, dialogue and settings panel verified. Bundled assets rendered without an import prompt.')
   } else if (firstRun) {
     assert.equal(selections, 2)
     assert.equal(invalidSelections, 1)
@@ -130,6 +135,10 @@ async function smoke() {
     return { alpha: painted / (pixels.length / 4), clickAt }
   })()`)
   assert.ok(alpha > 0.02 && alpha < 0.95, 'character pixels and transparent area are present')
+  const click = () => {
+    win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...clickAt })
+    win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...clickAt })
+  }
   const { port, token } = await until(async () => {
     try { return JSON.parse(await readFile(join(scratch, 'bridge.json'), 'utf8')) }
     catch { return null }
@@ -145,6 +154,55 @@ async function smoke() {
     const { testReminders } = await import('./reminders-smoke.mjs')
     await testReminders({win, js, root, until, signal, menu: () => trayMenu})
     await writeFile(join(scratch, 'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
+    win.close()
+    return
+  }
+  if (process.argv.includes('--companion')) {
+    const cursor = screen.getCursorScreenPoint
+    screen.getCursorScreenPoint = () => ({ x:-20000, y:-20000 })
+    try {
+      win.webContents.send('pet:pointer',null)
+      const quiet = () => js('!document.getElementById("closure-pet-bubble") || document.getElementById("closure-pet-bubble").style.opacity==="0"')
+      const jump = async () => {
+        const frames = (await inspect()).frames
+        await js('window.testElapsed+=31*60000')
+        await until(async () => (await inspect()).frames >= frames+3, 'frames after clock jump')
+      }
+      await js(`window.testElapsed=0
+        const monotonic=performance.now.bind(performance)
+        performance.now=()=>monotonic()+window.testElapsed
+        const RealDate=Date
+        window.Date=class extends RealDate {
+          constructor(...args){super(...(args.length?args:[2026,11,10,10]))}
+        }
+        true`)
+      win.webContents.send('pet:timer',{phase:'focus',running:true,preferences:{badge:false}})
+      await jump()
+      assert.ok(await quiet(), 'focus suppresses idle chatter')
+      win.webContents.send('pet:timer',{phase:'idle',running:false,preferences:{badge:false}})
+      await pause(200)
+      assert.ok(await quiet(), 'no backlog after focus')
+      win.webContents.send('pet:appearance',{bubble:false,sound:false})
+      await jump()
+      assert.ok(await quiet(), 'disabled bubbles')
+      win.webContents.send('pet:appearance',{bubble:true})
+      await signal('start',undefined,'busy')
+      await until(async () => (await inspect()).activity==='THINKING','work starts')
+      await jump()
+      assert.ok(await quiet(), 'busy tasks suppress chatter')
+      await signal('session-end',undefined,'busy')
+      await until(async () => (await inspect()).activity==='IDLE','work ended')
+      await pause(200)
+      assert.ok(await quiet(), 'no backlog after work')
+      await jump()
+      const bubble = async () => (await js('document.getElementById("closure-pet-bubble")?.textContent || ""')).replaceAll('\n','')
+      await until(async () => lines.birthday.includes(await bubble()),'local birthday greeting')
+      const {quotaNotices} = await import('../build/codex/quota.js')
+      win.webContents.send('pet:alert',quotaNotices({updatedAt:Date.now(),windows:[{duration:300,remaining:0}]},{}))
+      await until(async () => (await bubble()).includes('已用尽'),'empty quota replaces chatter',1000)
+      console.log('Quiet focus, offline birthday, no backlog and quota priority passed')
+    } finally { screen.getCursorScreenPoint = cursor }
+    await writeFile(join(scratch,'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
     win.close()
     return
   }
@@ -170,6 +228,18 @@ async function smoke() {
         windows: [{ duration:300, remaining:80, resetsAt:1893432600 },{ duration:10080, remaining:10, resetsAt:1893782400 }] } })
       await pause(400)
       await capture(panel, 'panel-preview')
+      assert.deepEqual(await settings('Array.from(document.querySelectorAll("[role=tab]"), t => t.textContent)'),
+        ['桌宠','提醒','番茄钟'])
+      assert.deepEqual(await settings('Array.from(document.querySelectorAll("[role=tabpanel]"), p => p.id)'),
+        ['pet','reminders','timer'])
+      assert.equal(await settings('"onTasks" in window.settingsPanel'), false)
+      assert.equal(await settings('initialPanel.then(value => "tasks" in value)'), false)
+      for (const [key, target] of [['ArrowLeft','timer'], ['ArrowLeft','reminders'], ['ArrowRight','timer'], ['ArrowRight','pet']]) {
+        await settings(`document.querySelector('[role=tab][aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}'}))`)
+        assert.equal(await settings('document.activeElement.getAttribute("aria-controls")'), target)
+        assert.deepEqual(await settings('Array.from(document.querySelectorAll("[role=tabpanel]:not([hidden])"), p => p.id)'), [target])
+      }
+      await pause(300)
       assert.equal(await settings('document.querySelector("#cards").textContent'), '3 张')
       assert.equal(await settings('document.querySelector("#week output").textContent'), '10%')
       const metrics = await settings('const box = document.querySelector("main"); [box.clientHeight,box.scrollHeight,box.clientWidth,box.scrollWidth]')
@@ -237,12 +307,15 @@ async function smoke() {
       assert.equal(await js('window.__closurePet.walking'), false)
       await signal('tool-start','one','live')
       await until(async () => (await inspect()).animation === 'Special_B', 'tool interrupts Talk', 1000)
-      const { quotaAlerts } = await import('../build/codex/quota.js')
+      const { quotaAlerts, quotaNotices } = await import('../build/codex/quota.js')
       const history = {}
       const quota = (hours, week = 100) => win.webContents.send('pet:alert', quotaAlerts({
         updatedAt: Date.now(), windows: [{duration:300,remaining:hours},{duration:10080,remaining:week}]
       }, history))
       const bubble = () => js('document.getElementById("closure-pet-bubble")?.textContent || ""')
+      click()
+      await until(async () => (await bubble()).includes('1项正在执行'), 'working click gives a summary')
+      assert.equal((await inspect()).animation, 'Special_B')
       quota(6)
       await until(async () => (await bubble()).includes('6%'), 'show low quota during tool use', 1500)
       assert.equal((await inspect()).animation, 'Special_B')
@@ -262,21 +335,52 @@ async function smoke() {
       quota(20, 9)
       await until(async () => (await inspect()).animation === 'Happy', 'celebration')
       assert.ok(Date.now() - short >= 1450 && Date.now() - short < 2500)
-      assert.match(await bubble(), /完成啦/)
+      assert.ok(lines.success.includes((await bubble()).replaceAll('\n','')))
       await until(async () => (await inspect()).animation === 'Idle', 'fallback ends')
       await until(async () => (await bubble()).includes('20%'), 'quota waits for completion')
       await until(async () => (await bubble()).includes('9%'), 'second quota alert is queued')
       quota(100)
-      await signal('approval', undefined, 'blocked')
-      await until(async () => (await inspect()).activity === 'WAITING_APPROVAL', 'approval takes priority')
+      await signal('start', undefined, 'one')
+      await signal('start', undefined, 'two')
+      const prompts = []
+      for (let i = 0; i < lines.approval.length; i++) {
+        if (i) {
+          await signal('model-start', undefined, 'blocked')
+          await until(async () => (await inspect()).activity === 'THINKING', 'previous approval cleared')
+        }
+        await signal('approval', undefined, 'blocked')
+        await until(async () => (await inspect()).activity === 'WAITING_APPROVAL', 'approval takes priority')
+        prompts.push(await bubble())
+      }
+      assert.deepEqual(prompts.map(text => text.replaceAll('\n','')).sort(), [...lines.approval].sort())
       quota(6, 19)
       quota(0, 16)
       await pause(200)
       assert.doesNotMatch(await bubble(), /额度/)
+      const approval = await bubble()
+      assert.ok(lines.approval.includes(approval.replaceAll('\n','')))
+      click()
+      win.webContents.send('pet:notice',{id:'test-break', text:lines.shortBreak[0], happy:true})
+      await pause(200)
+      assert.equal(await bubble(),approval)
+      await until(() => js('document.getElementById("closure-pet-bubble").style.opacity === "0"'), 'approval bubble finishes')
+      click()
+      await until(async () => (await bubble()).replaceAll('\n','').includes('1项等你确认，2项正在执行'), 'parallel summary')
+      await pause(300)
+      await capture(win, 'parallel-summary')
+      await signal('session-end', undefined, 'one')
+      await signal('session-end', undefined, 'two')
       await signal('session-end', undefined, 'blocked')
       await until(async () => (await bubble()).includes('额度'), 'queued quota after approval')
       assert.match(await bubble(), /已用尽/)
       await until(async () => (await bubble()).includes('16%'), 'queued week uses latest percentage')
+      const recover = remaining => win.webContents.send('pet:alert', quotaNotices({
+        updatedAt:Date.now(),windows:[{duration:300,remaining},{duration:10080,remaining:16}]
+      },history))
+      recover(100)
+      await until(async () => (await bubble()).replaceAll('\n','').includes('5小时额度恢复到100%，周额度剩余16%'), 'confirmed recovery with weekly balance')
+      await pause(300)
+      await capture(win,'quota-recovery')
       quota(100)
       const saved = JSON.parse(await readFile(join(scratch, 'settings.json'), 'utf8'))
       assert.ok(Math.abs(saved.position.x - start.x) <= 1, 'walking never saves over the manual anchor')
@@ -331,7 +435,58 @@ async function smoke() {
     const previousHome = process.env.CODEX_HOME
     process.env.CODEX_HOME = fixture.codexHome
     try {
-      const thread = await triggerNotify(fixture, false)
+      const thread = await triggerNotify(fixture, false, async owner => {
+        // Two App Servers share the isolated history. Only the owner executes
+        // turns. The pet sees the same persisted headers as it would for Desktop.
+        const {thread} = await owner('thread/start', {cwd:fixture.options.cwd, ephemeral:false,
+          sandbox:'read-only', approvalPolicy:'never'})
+        const threadId = thread.id
+        const capture = async name => {
+          if (!process.argv.includes('--capture')) return
+          const image = await win.webContents.capturePage()
+          await writeFile(join(root,'build','resend-' + name + '.png'),image.toPNG())
+        }
+        const begin = async () => {
+          const {turn} = await owner('turn/start', {threadId,input:[{type:'text',text:'Local test'}]})
+          const before = (await inspect()).frames
+          const sent = Date.now()
+          await signal('start',undefined,threadId,turn.id,sent)
+          await until(async () => {
+            const pose = await inspect()
+            return pose.frames > before && pose.activity === 'THINKING' && pose.animation === 'Special_B' && pose.trackTime > 0
+          },'prompt preempts prior result',700)
+          return {turnId:turn.id, delay:Date.now()-sent}
+        }
+        const interrupt = async turnId => {
+          await owner('turn/interrupt',{threadId,turnId})
+          await signal('interrupted',undefined,threadId,turnId)
+          await until(async () => (await inspect()).animation === 'Sad_Begin','real interrupt feedback')
+        }
+        const first = await begin()
+        await pause(1200)
+        assert.equal((await inspect()).activity,'THINKING')
+        await interrupt(first.turnId)
+        await capture('interrupt')
+        const second = await begin()
+        assert.notEqual(second.turnId,first.turnId)
+        assert.ok(await js('document.getElementById("closure-pet-bubble").style.opacity === "0"'))
+        await capture('start')
+        await pause(1500)
+        await capture('working')
+        const list = await owner('thread/turns/list',{threadId,itemsView:'notLoaded',limit:5})
+        assert.equal(list.data.find(row => row.id === second.turnId)?.status,'inProgress')
+        assert.equal((await inspect()).activity,'THINKING')
+        const data = JSON.parse(await readFile(join(scratch,'tasks.json'),'utf8'))
+        assert.equal(data.rows.find(row => row.turn === first.turnId).outcome,'interrupted')
+        assert.equal(data.rows.find(row => row.turn === second.turnId).outcome,undefined)
+        await signal('tool-start','active',threadId,second.turnId)
+        await until(async () => (await inspect()).activity === 'WORKING','tool after resend',700)
+        await signal('approval',undefined,threadId,second.turnId)
+        await until(async () => (await inspect()).animation === 'Special_A','approval after resend',700)
+        await interrupt(second.turnId)
+        await until(async () => (await inspect()).animation === 'Idle','interruption ends')
+        console.log('Interrupt and immediate resend, local bridge to Special_B:',second.delay,'ms')
+      })
       assert.ok(thread)
       const { withAppServer, findCodexExecutable } = await import('../build/codex/app-server.js')
       const code = await findCodexExecutable()
@@ -352,6 +507,7 @@ async function smoke() {
     }
   }
   assert.ok(clickAt, 'found opaque character position')
+  await until(() => js('document.getElementById("closure-pet-bubble")?.style.opacity === "0"'), 'completion message finishes before idle interaction')
   win.show()
   if (process.argv.includes('--drag')) {
     const from = win.getBounds()
@@ -447,13 +603,24 @@ async function smoke() {
       screen.getCursorScreenPoint = getCursor
     }
   }
-  win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...clickAt })
-  win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...clickAt })
+  click()
   await until(async () => {
     const clicked = await inspect()
     return clicked.animation === 'Interact' && (clicked.segment === 0 || clicked.segment === 1)
   }, 'original split interaction')
-  assert.ok(await js("document.getElementById('closure-pet-bubble')?.textContent.includes('等候博士')"))
+  const response = async () => (await js("document.getElementById('closure-pet-bubble')?.textContent || ''")).replaceAll('\n','')
+  assert.ok([...lines.tap,...lines.shop,...lines.rare,...lines[greeting(new Date())]].includes(await response()))
+  if (process.argv.includes('--upgrade')) {
+    for (let count = 2; count<=10; count++) {
+      const before = await response()
+      click()
+      const choices = count < 5 ? lines.repeat : count < 10 ? lines.fine : lines.waive
+      await until(async () => {
+        const now = await response()
+        return now !== before && choices.includes(now)
+      }, 'consecutive tap ' + count, 1200)
+    }
+  }
   await signal('completed', undefined, 'parallel-outcome')
   await signal('start', undefined, 'parallel-work')
   await until(async () => (await inspect()).animation !== 'Interact', 'interaction finishes')

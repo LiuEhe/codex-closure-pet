@@ -80,8 +80,9 @@ export async function confirmPluginDiscovery(fixture) {
   }
 }
 
-export async function triggerNotify(fixture, notifyEnabled = true) {
+export async function triggerNotify(fixture, notifyEnabled = true, liveProbe) {
   let requests = 0
+  let hold = false
   const provider = createServer((req, res) => {
     req.resume()
     if (req.method !== 'POST' || !req.url.endsWith('/responses')) {
@@ -89,6 +90,7 @@ export async function triggerNotify(fixture, notifyEnabled = true) {
       return
     }
     requests++
+    if (hold) return // Keep the local model busy until the test client interrupts.
     const events = [
       { type: 'response.created', response: { id: 'closure-response' } },
       { type: 'response.output_item.added', output_index: 0, item: { type: 'message', role: 'assistant', id: 'msg1', content: [] } },
@@ -132,6 +134,11 @@ export async function triggerNotify(fixture, notifyEnabled = true) {
     const threadId = result.stdout.split(/\r?\n/).filter((line) => line.startsWith('{')).map((line) => JSON.parse(line))
       .find((event) => event.type === 'thread.started')?.thread_id
     if (!notifyEnabled) await verifyStream(fixture, threadId)
+    if (liveProbe) {
+      assert.equal(process.env.CODEX_HOME, fixture.codexHome)
+      hold = true
+      await withAppServer(await findCodexExecutable(), fixture.options.cwd, liveProbe)
+    }
     return threadId
   } finally {
     provider.close()

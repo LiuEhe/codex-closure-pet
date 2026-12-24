@@ -1,4 +1,5 @@
 import { isRecord } from '../main/settings.js'
+import { say } from '../pet/dialogue.js'
 import { integer, minute } from './schedule.js'
 
 export type Phase = 'idle' | 'focus' | 'short' | 'long'
@@ -94,10 +95,10 @@ export class Pomodoro {
       if (long) s.cycle = 0
       this.begin(long ? 'long' : 'short', now)
       return { title: long ? '长休开始' : '专注完成', happy: true,
-        text: long ? '已经完成' + rounds + '轮啦，好好休息一下吧！' : '博士辛苦啦，休息一下吧！' }
+        text: long ? '已完成' + rounds + '轮！' + say('longBreak') : say('shortBreak') }
     }
     this.begin('idle', now)
-    return { title: '休息结束', happy: false, text: '博士，准备好继续工作了吗？' }
+    return { title: '休息结束', happy: false, text: say('breakEnd') }
   }
 
   // The caller settles due transitions before processing a command.

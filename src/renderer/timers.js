@@ -31,7 +31,7 @@ for (const [i, tab] of tabs.entries()) {
   tab.onclick = () => selectTab(tab.getAttribute('aria-controls'))
   tab.onkeydown = event => {
     if (!['ArrowLeft','ArrowRight'].includes(event.key)) return
-    const next = tabs[(i + (event.key === 'ArrowRight' ? 1 : 2)) % tabs.length]
+    const next = tabs[(i + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
     next.click()
     next.focus()
   }
