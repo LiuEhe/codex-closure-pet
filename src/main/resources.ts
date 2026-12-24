@@ -28,6 +28,7 @@ export function registerResources(materialRoot: string) {
     let file: string
     if (url.pathname === '/index.html') file = join(root, 'src', 'renderer', 'index.html')
     else if (url.pathname === '/panel.html' || url.pathname === '/panel.js' || url.pathname === '/timers.js') file = join(root, 'src', 'renderer', url.pathname.slice(1))
+    else if (url.pathname === '/dialogue.js') file = join(root, 'build', 'pet', 'dialogue.js')
     else if (url.pathname === '/pet.js') file = join(root, 'assets', 'pet.js')
     else if (assets.test(url.pathname)) {
       file = join(materialRoot, url.pathname.slice('/assets/'.length))
