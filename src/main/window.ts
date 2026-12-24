@@ -7,11 +7,13 @@ import type { PetView } from '../pet/types.js'
 import { initialPanelHeight, panelBounds, walkDistance } from './placement.js'
 import type { startReminders } from './reminders.js'
 import { page, settingsPage } from './resources.js'
+import type { UpdateControls } from './update-view.js'
 
 export function createPetWindow(settings: Settings, save: () => void, view: () => PetView,
     log: (message: string) => void, forceCanvas: boolean, icon: NativeImage,
     refreshQuota: () => void, summary: () => unknown) {
-  type Tab = 'pet' | 'reminders' | 'timer'
+  type Tab = 'pet' | 'reminders' | 'timer' | 'updates'
+  let updates: UpdateControls | undefined
   let tab: Tab = 'pet'
   let panelHeight = initialPanelHeight
   let reminders: ReturnType<typeof startReminders> | undefined
@@ -285,8 +287,9 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   })
   ipcMain.handle('panel:initialize', event => {
     if (!trustedPanel(event)) throw new Error('Invalid renderer')
-    return { appearance: settings.appearance, tab, timers: reminders?.snapshot() }
+    return { appearance: settings.appearance, tab, timers: reminders?.snapshot(), updates: updates?.view() }
   })
+  listen('panel:update', action => updates?.command(action))
   listen('panel:close', () => panel?.close())
   listen('panel:refresh', refreshQuota)
   listen('panel:appearance', (value) => {
@@ -376,5 +379,6 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
 
   load()
   function attachReminders(service: NonNullable<typeof reminders>) { reminders = service }
-  return { win, send, openSettings, panelSend, attachReminders }
+  function attachUpdates(service: UpdateControls) { updates = service }
+  return { win, send, openSettings, panelSend, attachReminders, attachUpdates }
 }

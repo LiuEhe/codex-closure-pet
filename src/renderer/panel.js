@@ -66,3 +66,59 @@ initialPanel.then(({ appearance: settings }) => {
   }
   api.refresh()
 })
+
+function megabytes(bytes) {
+  return (bytes / 1048576).toFixed(1) + ' MB'
+}
+
+function renderUpdates(state) {
+  if (!state) return
+  const {phase, current, version, auto, checked, received = 0, size, speed = 0} = state
+  const tab = document.querySelector('[aria-controls=updates]')
+  tab.classList.toggle('new', !!version)
+  tab.setAttribute('aria-label', version ? '更新，有新版本' : '更新')
+  byId('installed').textContent = 'v' + current
+  byId('latest').parentElement.hidden = !version && phase !== 'upToDate'
+  byId('latest').textContent = 'v' + (version || current)
+  byId('package-size').parentElement.hidden = !size
+  byId('package-size').textContent = size ? megabytes(size) : ''
+  byId('checked').textContent = checked ? date.format(checked) : '尚未检查'
+  const toggle = byId('auto-update')
+  toggle.setAttribute('aria-pressed', String(auto))
+  toggle.textContent = auto ? '开' : '关'
+  toggle.onclick = () => api.setAutoCheck(!auto)
+  byId('transfer').hidden = phase !== 'downloading'
+  const percent = size ? Math.floor(100 * received / size) : 0
+  const track = byId('transfer').firstElementChild
+  track.setAttribute('aria-valuenow', String(percent))
+  track.firstElementChild.style.width = percent + '%'
+  byId('amount').textContent = megabytes(received) + ' / ' + megabytes(size || 0)
+  byId('speed').textContent = megabytes(speed) + '/s'
+  const status = byId('update-status')
+  status.dataset.phase = phase
+  status.textContent = state.message || ({
+    idle: auto ? '每天自动检查，下载前会等你确认。' : '已关闭自动检查，可随时手动检查。',
+    checking: '正在检查更新…', upToDate: '✓ 当前已是最新版本',
+    available: '发现新版本 v' + version, downloading: '正在下载更新　' + percent + '%',
+    verifying: '正在校验安装包…', ready: '✓ 安装包已通过校验', installing: '正在准备安装…',
+  })[phase]
+  byId('notes').hidden = !['available','error'].includes(phase)
+  byId('notes').textContent = phase === 'error' ? '前往发布页' : '查看更新内容'
+  byId('later').hidden = phase !== 'ready'
+  byId('update-done').parentElement.hidden = phase === 'ready'
+  const button = byId('update-action')
+  const [label, action] = ({
+    idle: ['检查更新', api.checkUpdate], checking: ['检查中…'], upToDate: ['重新检查', api.checkUpdate],
+    available: ['下载更新', api.downloadUpdate], downloading: ['取消下载', api.cancelDownload],
+    verifying: ['校验中…'], ready: ['安装并重启', api.installUpdate], installing: ['准备安装…'],
+    error: state.retry === 'download' ? ['重新下载', api.downloadUpdate]
+      : state.retry === 'install' ? ['重新安装', api.installUpdate] : ['重新检查', api.checkUpdate],
+  })[phase]
+  button.disabled = !action
+  button.textContent = label
+  button.onclick = action || null
+}
+byId('notes').onclick = () => api.openReleaseNotes()
+byId('later').onclick = byId('update-done').onclick = () => api.close()
+api.onUpdateState(renderUpdates)
+initialPanel.then(({updates}) => renderUpdates(updates))

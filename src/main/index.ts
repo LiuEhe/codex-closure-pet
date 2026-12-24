@@ -12,6 +12,7 @@ import { prepareMaterialDirectory } from './material-setup.js'
 import { quotaNotices } from '../codex/quota.js'
 import { startReminders, type TimerView } from './reminders.js'
 import { createCodexMenu } from './codex-menu.js'
+import { updateLabel, type UpdateView } from './update-view.js'
 
 const options = new Set(process.argv.slice(app.isPackaged ? 1 : 2))
 const mac = process.platform === 'darwin'
@@ -169,6 +170,7 @@ async function start() {
   }
   configureLogin()
   let menu: Menu
+  let updateState: UpdateView | undefined
   let timing: TimerView
   function updateTimer(next: TimerView) {
     const changed = !timing || timing.phase !== next.phase || timing.running !== next.running
@@ -219,6 +221,8 @@ async function start() {
         { label: '中断', click: () => preview('IDLE', 'INTERRUPTED') },
         { label: '错误', click: () => preview('IDLE', 'ERROR') },
       ] }] : []),
+      { type: 'separator' },
+      { id: 'updates', label: updateLabel(updateState), click: () => desktop.openSettings('updates') },
       { type: 'separator' },
       { label: '退出桌宠', click: () => app.quit() },
     ])

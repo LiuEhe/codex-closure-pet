@@ -41,7 +41,21 @@ small,#status{color:#abb3cb;font-size:11px}
 footer button{flex:1;padding:7px 0}
 [hidden]{display:none!important}
 nav{display:flex;gap:3px;padding:3px;background:#15171f;border-radius:9px;margin-bottom:10px;position:sticky;top:0;z-index:1}
-nav button{flex:1;border:none;background:none;color:#abb3cb;padding:6px 4px}
+nav button{flex:1;position:relative;border:none;background:none;color:#abb3cb;padding:6px 2px}
+nav button.new::after{content:"";position:absolute;right:5px;top:4px;width:6px;height:6px;border-radius:50%;background:#ff967c}
+#updates .product{display:flex;align-items:center;gap:12px;padding:9px 2px 13px}
+#updates svg{color:#b2b8ff;background:#363954;border-radius:12px;padding:8px}
+#updates h2{font-size:16px}
+#updates .row span{color:#eef0ff}
+#updates .row{min-height:30px}
+#update-status{margin:14px 0 12px;color:#bcc2ff;overflow-wrap:anywhere}
+#update-status[data-phase=ready],#update-status[data-phase=upToDate]{color:#80dfbf}
+#update-status[data-phase=error]{color:#ffae93}
+#transfer .track{margin:4px 0 8px}
+#transfer i{background:#9ba5ff;transition:none}
+#transfer{margin-bottom:12px}
+#updates footer{margin-top:8px}
+#updates small{font-size:12px}
 nav button[aria-selected=true]{background:#3a3e56;color:#fff;box-shadow:0 1px 3px #10111b70}
 .primary{background:#666fdb;border-color:#828af7;color:white}
 .primary:hover{background:#757eec}
@@ -100,6 +114,7 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 <button role="tab" aria-controls="pet" aria-selected="true">桌宠</button>
 <button role="tab" aria-controls="reminders" aria-selected="false">提醒</button>
 <button role="tab" aria-controls="timer" aria-selected="false">番茄钟</button>
+<button role="tab" aria-controls="updates" aria-selected="false">更新</button>
 </nav>
 <div id="timers-error" role="alert" hidden></div>
 <div id="pet" role="tabpanel">
@@ -167,6 +182,25 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 </form>
 </details>
 <section class="row">桌面倒计时<button id="clock-badge" aria-label="桌面倒计时"></button></section>
+</div>
+<div id="updates" role="tabpanel" hidden>
+<div class="product">
+<svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M12 4v11m-5-5 5 5 5-5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+<div><h2>可露希尔桌宠</h2><small>Codex Closure Pet</small></div></div>
+<div class="row">当前版本<span id="installed"></span></div>
+<div class="row" hidden>最新版本<span id="latest"></span></div>
+<div class="row" hidden>更新大小<span id="package-size"></span></div>
+<section>
+<div class="row" title="每 24 小时检查一次，仅标记可用更新">自动检查更新<button id="auto-update" aria-label="自动检查更新"></button></div>
+<div class="row">上次检查<small id="checked"></small></div>
+</section>
+<div id="update-status" role="status"></div>
+<div id="transfer" hidden><div class="track" role="progressbar" aria-label="下载进度"><i></i></div>
+<div class="pair"><small id="amount"></small><small id="speed"></small></div></div>
+<footer><button id="notes" hidden>查看更新内容</button><button id="later" hidden>稍后安装</button>
+<button id="update-action" class="primary" disabled>检查更新</button></footer>
+<footer><button id="update-done">完成</button></footer>
 </div>
 </div></main>
 </body>

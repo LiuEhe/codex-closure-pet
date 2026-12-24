@@ -229,12 +229,13 @@ async function smoke() {
       await pause(400)
       await capture(panel, 'panel-preview')
       assert.deepEqual(await settings('Array.from(document.querySelectorAll("[role=tab]"), t => t.textContent)'),
-        ['桌宠','提醒','番茄钟'])
+        ['桌宠','提醒','番茄钟','更新'])
       assert.deepEqual(await settings('Array.from(document.querySelectorAll("[role=tabpanel]"), p => p.id)'),
-        ['pet','reminders','timer'])
+        ['pet','reminders','timer','updates'])
       assert.equal(await settings('"onTasks" in window.settingsPanel'), false)
       assert.equal(await settings('initialPanel.then(value => "tasks" in value)'), false)
-      for (const [key, target] of [['ArrowLeft','timer'], ['ArrowLeft','reminders'], ['ArrowRight','timer'], ['ArrowRight','pet']]) {
+      for (const [key, target] of [['ArrowLeft','updates'], ['ArrowLeft','timer'], ['ArrowLeft','reminders'],
+        ['ArrowRight','timer'], ['ArrowRight','updates'], ['ArrowRight','pet']]) {
         await settings(`document.querySelector('[role=tab][aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}'}))`)
         assert.equal(await settings('document.activeElement.getAttribute("aria-controls")'), target)
         assert.deepEqual(await settings('Array.from(document.querySelectorAll("[role=tabpanel]:not([hidden])"), p => p.id)'), [target])
