@@ -1,6 +1,6 @@
 # 可露希尔桌宠 · Codex Closure Pet
 
-**v1.2.1** · Windows 10/11 x64 · macOS 13+
+**v1.2.1** · Windows 10/11 x64 · macOS 13+ Apple Silicon
 
 可露希尔在透明窗口中运行，支持自主行走、定时提醒、喝水提醒和番茄钟。这些功能均可离线使用。连接本机 Codex 后，可通过角色动作和气泡查看任务进度、审批请求和执行结果。
 
@@ -16,7 +16,8 @@
 |---|---|
 | Windows x64 | 运行以 `-x64-Setup.exe` 结尾的安装程序。 |
 | macOS Apple Silicon | 打开以 `-mac-arm64.dmg` 结尾的镜像，将应用拖入「应用程序」。 |
-| macOS Intel | 打开以 `-mac-x64.dmg` 结尾的镜像，将应用拖入「应用程序」。 |
+
+macOS Intel 的最后一个支持版本是 [v1.2.1](https://github.com/LiuEhe/codex-closure-pet/releases/tag/v1.2.1)，请使用历史发布页的 `-mac-x64.dmg`。
 
 Windows 安装包未签名，macOS 应用采用临时签名，未经 Apple 公证。安装前可对照发布页的 `SHA256SUMS.txt` 核对文件。Windows 使用 `Get-FileHash <文件路径> -Algorithm SHA256`，macOS 使用 `shasum -a 256 <文件路径>`。
 
@@ -317,13 +318,13 @@ if (Test-Path -LiteralPath $codexConfig) {
 
 ## 持续集成与发布
 
-[GitHub Actions](https://github.com/LiuEhe/codex-closure-pet/actions/workflows/ci-cd.yml) 在 Windows x64、macOS Apple Silicon 和 macOS Intel 上分别运行[构建流程](.github/workflows/ci-cd.yml)。
+[GitHub Actions](https://github.com/LiuEhe/codex-closure-pet/actions/workflows/ci-cd.yml) 在 Windows x64 和 macOS Apple Silicon 上分别运行[构建流程](.github/workflows/ci-cd.yml)。
 
 | 触发方式 | 检查与交付 |
 |---|---|
 | 向 `main` 提交拉取请求 | 编译、单元测试和公开资源校验。检查原始素材未被提交，不读取私有仓库。 |
 | 推送到 `main` 或在 `main` 手动运行 | 获取锁定版本的私有素材，执行完整哈希校验、单元测试和 Electron 功能测试。打包后在空用户目录验证内置素材、插件和首次启动。安装包在 Actions 保留 7 天。 |
-| 推送 `v` 开头的版本标签 | 重新构建并验证。三份安装包全部通过后，发布到 GitHub Releases，同时提供 `SHA256SUMS.txt`。 |
+| 推送 `v` 开头的版本标签 | 重新构建并验证。两份安装包全部通过后，发布到 GitHub Releases，同时提供 `SHA256SUMS.txt`。 |
 
 私有素材仓库使用只读部署密钥，对应的私钥保存在本项目的 Actions Secret `PET_ASSETS_DEPLOY_KEY` 中。素材缺失或与 `assets.sha256` 不符时，打包会停止。安装包内置素材，不单独发布原始素材包。
 

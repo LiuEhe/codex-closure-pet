@@ -19,7 +19,7 @@
     "test:electron": "npm run build && node tests/run-electron.mjs",
     "verify:assets": "node --test tests/assets.test.mjs",
     "dist:win": "npm run verify:assets && npm run build && electron-builder --win nsis --x64 --publish never",
-    "dist:mac": "npm run verify:assets && npm run build && electron-builder --mac dmg --publish never",
+    "dist:mac": "npm run verify:assets && npm run build && electron-builder --mac dmg --arm64 --publish never",
     "assets:import": "node scripts/import-assets.mjs"
   },
   "devDependencies": {

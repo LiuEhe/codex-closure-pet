@@ -16,7 +16,7 @@ const firstRun = process.argv.includes('--first-run')
 const packagedArchive = process.argv.includes('--asar')
 if (packagedArchive && !firstRun) throw new Error('--asar requires --first-run')
 const packagedResources = process.platform === 'darwin'
-  ? join(root, 'dist', process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Codex Closure Pet.app', 'Contents', 'Resources')
+  ? join(root, 'dist', 'mac-arm64', 'Codex Closure Pet.app', 'Contents', 'Resources')
   : join(root, 'dist', 'win-unpacked', 'resources')
 const appRoot = packagedArchive ? join(packagedResources, 'app.asar') : root
 app.setAppPath(appRoot)

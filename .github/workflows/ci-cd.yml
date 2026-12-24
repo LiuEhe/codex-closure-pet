@@ -37,10 +37,6 @@ jobs:
             target: macos-arm64
             command: dist:mac
             suffix: mac-arm64.dmg
-          - os: macos-15-intel
-            target: macos-x64
-            command: dist:mac
-            suffix: mac-x64.dmg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +148,6 @@ jobs:
           files=(
             "Codex-Closure-Pet-$version-x64-Setup.exe"
             "Codex-Closure-Pet-$version-mac-arm64.dmg"
-            "Codex-Closure-Pet-$version-mac-x64.dmg"
           )
           for file in "${files[@]}"; do
             test -s "$file" || { echo "::error::Missing installer: $file"; exit 1; }
