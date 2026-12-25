@@ -86,6 +86,14 @@ async function smoke() {
     await assert.rejects(readdir(join(scratch, 'assets')), { code: 'ENOENT' })
     const version = async dir => JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).version
     assert.equal(await version(appRoot), await version(root), 'packaged version must match package.json')
+    const trust = JSON.parse(await readFile(join(appRoot,'build/update-keys.json'),'utf8'))
+    assert.deepEqual(Object.keys(trust).sort(), ['manifest','sparkle'])
+    const helper = process.platform === 'darwin' ? 'PetUpdate' : 'Update.exe'
+    assert.ok((await readFile(join(packagedResources, helper))).length > 1024)
+    if (process.platform === 'darwin') {
+      assert.ok((await readFile(join(packagedResources,'../Frameworks/Sparkle.framework/Sparkle'))).length > 1024)
+      assert.ok((await readFile(join(packagedResources,'Sparkle-LICENSE.txt'))).length)
+    }
     for (const file of [
       'assets.sha256', 'NOTICE.md', 'LICENSE',
       'codex-plugin/.codex-plugin/plugin.json', 'codex-plugin/hooks/hooks.json',
@@ -94,7 +102,8 @@ async function smoke() {
       const base = file.includes('/') ? packagedResources : appRoot
       assert.deepEqual(await readFile(join(base, file)), await readFile(join(root, file)), file)
     }
-    for (const file of ['build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js']) {
+    for (const file of ['build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js',
+      'src/renderer/panel.html','build/updates/service.js','build/updates/mac.js','build/updates/windows.js']) {
       assert.deepEqual(await readFile(join(appRoot,file)),await readFile(join(root,file)),file)
     }
     console.log('Packaged version, plugin, notices, dialogue and settings panel verified. Bundled assets rendered without an import prompt.')

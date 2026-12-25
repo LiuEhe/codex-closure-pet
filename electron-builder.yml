@@ -45,6 +45,13 @@ mac:
   notarize: false
   extendInfo:
     LSUIElement: true
+    SUEnableAutomaticChecks: false
+    SUAutomaticallyUpdate: false
+    SUAllowsAutomaticUpdates: false
+    SUAllowsPackageUpdates: false
+    SUVerifyUpdateBeforeExtraction: true
+    SUAllowsKeyRotationBeforeExtraction: false
+    SUEnableSystemProfiling: false
   extraResources:
     - from: packaging/app-icon.png
       to: app-icon.png

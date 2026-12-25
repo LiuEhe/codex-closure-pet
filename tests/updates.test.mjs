@@ -6,9 +6,28 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { authenticate, discover, newer, request, repository } from '../build/updates/release.js'
 import { Updates } from '../build/updates/service.js'
+import { serveUpdate } from '../build/updates/mac.js'
 import { releaseFixture } from './update-fixture.mjs'
 
 const signal = new AbortController().signal
+test('Sparkle receives only the confirmed local DMG over a short-lived authenticated channel',async t=>{
+  const {r,options}=setup(t)
+  const pkg=authenticate(r.signed,r.key,'darwin-arm64')
+  const path=join(options.directory,pkg.name)
+  writeFileSync(path,r.bytes)
+  const feed=await serveUpdate(pkg,path)
+  const base='http://127.0.0.1:'+feed.port
+  const headers={authorization:'Bearer '+feed.token}
+  try {
+    assert.equal((await fetch(base+'/appcast.xml')).status,403)
+    assert.equal((await fetch(base+'/update.dmg',{headers:{...headers,origin:'https://example.com'}})).status,403)
+    assert.equal((await fetch(base+'/updates.json',{headers})).status,404)
+    const xml=await (await fetch(base+'/appcast.xml',{headers})).text()
+    assert.ok(xml.includes(pkg.edSignature) && xml.includes(base+'/update.dmg') && xml.includes(pkg.version))
+    assert.deepEqual(Buffer.from(await (await fetch(base+'/update.dmg',{headers})).arrayBuffer()),r.bytes)
+  } finally { feed.close() }
+  await assert.rejects(fetch(base+'/appcast.xml',{headers}))
+})
 test('only published, newer stable versions with signed matching files are offered', async () => {
   for (const [v,local,expected] of [['1.2.10','1.2.9',true],['2.0.0','1.2.2',true],
     ['1.2.2','1.2.2',false],['1.2.1','1.2.2',false],['1.2.2','1.2.2-beta',true]]) assert.equal(newer(v,local),expected)

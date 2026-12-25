@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync } from 
 import { Updates } from '../updates/service.js'
 import { UpdateError } from '../updates/release.js'
 import { installWindows } from '../updates/windows.js'
+import { installMac } from '../updates/mac.js'
 import { join, resolve } from 'node:path'
 import { registerResources } from './resources.js'
 import { createPetWindow } from './window.js'
@@ -262,7 +263,7 @@ async function start() {
       if (!flush() || !reminders.checkpoint() || !codexMenu.tasks.checkpoint()) {
         throw new UpdateError('无法保存当前数据，已暂停安装。')
       }
-      if (process.platform !== 'win32') throw new UpdateError('本机暂不支持安装。')
+      if (mac) return installMac(process.resourcesPath, pkg, path)
       await installWindows(process.resourcesPath, pkg, path)
       app.quit()
     },
