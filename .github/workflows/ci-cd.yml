@@ -106,12 +106,12 @@ jobs:
         if: github.event_name != 'pull_request'
         run: node tests/run-electron.mjs --timers
 
+      - name: Test update UI with a signed local fixture
+        if: github.event_name != 'pull_request'
+        run: node tests/run-electron.mjs --updates
+
       - name: Build installer with bundled materials
         if: github.event_name != 'pull_request'
-        env:
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
-          REQUIRE_UPDATE_KEYS: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
         run: npm run ${{ matrix.command }}
 
       - name: Verify packaged first launch and plugin
@@ -149,8 +149,6 @@ jobs:
           merge-multiple: true
       - name: Sign verified installers without installing dependencies
         env:
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
           UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: node scripts/update-signing.mjs sign installers "$GITHUB_REF_NAME"

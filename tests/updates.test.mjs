@@ -183,3 +183,27 @@ test('cancel, interrupted or oversized transfers leave no runnable file',async t
     assert.equal(existsSync(path+'.part'),false)
   }
 })
+
+test('failed refresh preserves verified cache and newer offers supersede it without installing',async t=>{
+  const {start,options,r}=setup(t)
+  const a=start()
+  a.command('check')
+  await until(a,'available')
+  a.command('download')
+  await until(a,'ready')
+  options.fetcher=async()=>{throw new Error('offline')}
+  a.command('check')
+  await until(a,'error')
+  assert.equal(a.view().retry,'install')
+  options.fetcher=r.fetcher
+  a.command('check')
+  await until(a,'ready')
+  assert.ok(existsSync(join(options.directory,'updates',r.file.name)))
+  const next=releaseFixture('1.3.0')
+  options.fetcher=next.fetcher
+  options.key=next.key
+  a.command('check')
+  await until(a,'available')
+  assert.equal(a.view().version,'1.3.0')
+  assert.equal(existsSync(join(options.directory,'updates',r.file.name)),false)
+})

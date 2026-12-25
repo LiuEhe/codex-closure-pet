@@ -67,6 +67,7 @@ export function asset(version: string, name: string) {
 // The only initial URLs are assembled locally. Do not follow arbitrary API or release redirects.
 export async function request(fetcher: Request, url: string, signal: AbortSignal) {
   for (let hop = 0; hop < 4; hop++) {
+    signal.throwIfAborted()
     const response = await fetcher(url, {signal, redirect:'manual', credentials:'omit',
       headers:{'User-Agent':'Codex-Closure-Pet', 'Accept-Encoding':'identity'}})
     if (response.status === 200 && response.body) return response

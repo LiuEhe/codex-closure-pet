@@ -11,3 +11,6 @@ dist/
 .DS_Store
 Thumbs.db
 /promo
+.closure-pet-release-keys/
+UPDATE_PRIVATE_KEY
+SPARKLE_PRIVATE_KEY

@@ -46,6 +46,7 @@ export class Updates implements UpdateControls {
       this.data.auto = saved.auto !== false
       const now = Date.now()
       if (typeof saved.checked === 'number' && saved.checked <= now && saved.checked > 0) this.data.checked = saved.checked
+      if (this.data.checked && saved.upToDate === current) this.data.phase = 'upToDate'
       if (typeof saved.next === 'number' && saved.next <= now + day) this.next = saved.next
       if (typeof saved.limitedUntil === 'number' && saved.limitedUntil <= now + day) this.limitedUntil = saved.limitedUntil
       if (saved.signed && isRecord(saved.signed)) {
@@ -79,6 +80,7 @@ export class Updates implements UpdateControls {
   private save() {
     try {
       writeJson(this.file, {auto:this.data.auto, checked:this.data.checked, next:this.next,
+        upToDate:this.data.phase === 'upToDate' ? this.data.current : undefined,
         limitedUntil:this.limitedUntil, signed:this.offered?.signed, attempted:this.attempted})
     } catch { this.options.log('保存更新设置失败') }
   }
@@ -121,7 +123,7 @@ export class Updates implements UpdateControls {
     if (this.pending || this.closed || this.data.phase === 'installing') return
     const before = this.view()
     if (this.limitedUntil > Date.now()) {
-      if (manual) this.show('error', {message:'GitHub 访问受限，请稍后重试。'})
+      if (manual) this.show('error', {message:'GitHub 访问受限，请稍后重试。',retry:before.phase === 'ready' ? 'install' : before.retry})
       return
     }
     const operation = this.pending = new AbortController()
@@ -137,13 +139,14 @@ export class Updates implements UpdateControls {
       this.offered = result
       this.data.checked = Date.now()
       this.next = this.data.checked + day
-      if (same && before.retry === 'install') this.show('error', {message:before.message, retry:'install'})
-      else this.show(!result ? 'upToDate' : same && before.phase === 'ready' ? 'ready' : 'available')
+      const cached = same && (before.phase === 'ready' || before.retry === 'install')
+      this.show(!result ? 'upToDate' : cached ? 'ready' : 'available')
     } catch (error) {
       if (this.closed) return
       if (error instanceof UpdateError && error.retryAt) this.limitedUntil = error.retryAt
       this.next = Date.now() + hour
-      if (manual) this.show('error', {message:error instanceof UpdateError ? error.message : networkError})
+      if (manual) this.show('error', {message:error instanceof UpdateError ? error.message : networkError,
+        retry:before.phase === 'ready' ? 'install' : before.retry})
       else this.show(before.phase, {message:before.message, retry:before.retry})
     } finally {
       this.pending = undefined
@@ -164,6 +167,8 @@ export class Updates implements UpdateControls {
       const signal = AbortSignal.any([operation.signal, AbortSignal.timeout(30 * 60_000)])
       await download(this.options.fetcher, pkg, join(this.cache, pkg.name), signal,
         (received, speed) => this.show('downloading', {received, speed}), () => this.show('verifying'))
+      this.attempted = undefined
+      this.save()
       this.show('ready')
     } catch (error) {
       if (operation.signal.aborted) this.show('available')

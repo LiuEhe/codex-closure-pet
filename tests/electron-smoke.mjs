@@ -40,7 +40,13 @@ if (firstRun) {
   }
 }
 let trayMenu
-if (process.argv.includes('--timers')) {
+const checkUpdates = process.argv.includes('--updates')
+let runUpdates
+if (checkUpdates) {
+  const { prepareUpdates } = await import('./updates-smoke.mjs')
+  runUpdates = await prepareUpdates(appRoot)
+}
+if (process.argv.includes('--timers') || checkUpdates) {
   const setMenu = Tray.prototype.setContextMenu
   Tray.prototype.setContextMenu = function (menu) {
     trayMenu = menu
@@ -87,7 +93,8 @@ async function smoke() {
     const version = async dir => JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).version
     assert.equal(await version(appRoot), await version(root), 'packaged version must match package.json')
     const trust = JSON.parse(await readFile(join(appRoot,'build/update-keys.json'),'utf8'))
-    assert.deepEqual(Object.keys(trust).sort(), ['manifest','sparkle'])
+    const {publicKeys} = await import('../scripts/update-signing.mjs')
+    assert.deepEqual(trust,publicKeys())
     const helper = process.platform === 'darwin' ? 'PetUpdate' : 'Update.exe'
     assert.ok((await readFile(join(packagedResources, helper))).length > 1024)
     if (process.platform === 'darwin') {
@@ -158,6 +165,12 @@ async function smoke() {
       body: JSON.stringify({ kind, session, turn, tool, sentAt }),
     })
     assert.equal(result.status, 204)
+  }
+  if (runUpdates) {
+    await runUpdates({win, until, root, scratch, menu: () => trayMenu})
+    await writeFile(join(scratch,'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
+    win.close()
+    return
   }
   if (process.argv.includes('--timers')) {
     const { testReminders } = await import('./reminders-smoke.mjs')

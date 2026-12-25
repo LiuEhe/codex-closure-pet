@@ -123,7 +123,6 @@ async function start() {
     syncTasks()
     void codexMenu.refresh()
   }
-  powerMonitor.on('resume', resume)
   let closing = false
   let closeBridge: (() => void) | undefined
   let retry: NodeJS.Timeout | undefined
@@ -178,12 +177,15 @@ async function start() {
   let menu: Menu
   let updateState: UpdateView | undefined
   let timing: TimerView
+  function timerLabel() {
+    return timing.phase === 'idle' ? '番茄钟' :
+      '番茄钟 · ' + timing.label + (timing.running ? ' ' : ' · 暂停 ') + timing.time
+  }
   function updateTimer(next: TimerView) {
     const changed = !timing || timing.phase !== next.phase || timing.running !== next.running
     timing = next
     if (changed) refreshMenu()
-    const label = next.phase === 'idle' ? '番茄钟' :
-      '番茄钟 · ' + next.label + (next.running ? ' ' : ' · 暂停 ') + next.time
+    const label = timerLabel()
     const item = menu.getMenuItemById('timer')
     if (item) item.label = label
     tray.setToolTip(next.phase === 'idle' ? 'Codex Closure Pet' : '可露希尔 · ' + label)
@@ -199,7 +201,7 @@ async function start() {
       { label: '隐藏桌宠', click: () => win.hide() },
       { label: '桌宠设置', click: () => desktop.openSettings() },
       { label: '提醒管理', click: () => desktop.openSettings('reminders') },
-      { id: 'timer', label: '番茄钟', click: () => desktop.openSettings('timer') },
+      { id: 'timer', label: timerLabel(), click: () => desktop.openSettings('timer') },
       { label: !active ? '开始专注' : timing.running ? '暂停计时' : '继续计时',
         click: () => { reminders.command({ action }) } },
       ...(active ? [{ label: stop === 'stop' ? '结束专注' : '跳过休息',
@@ -236,10 +238,11 @@ async function start() {
   }
   updateTimer(reminders.snapshot().pomodoro)
   let key = ''
-  if (app.isPackaged) {
-    try { key = JSON.parse(readFileSync(join(app.getAppPath(), 'build', 'update-keys.json'), 'utf8')).manifest }
-    catch { log('此构建未提供更新公钥') }
-  }
+  try {
+    const keys = app.isPackaged ? 'build/update-keys.json' : 'packaging/update-public.json'
+    const trust = JSON.parse(readFileSync(join(app.getAppPath(), keys), 'utf8'))
+    key = app.isPackaged ? trust.manifest : trust.UPDATE_PUBLIC_KEY
+  } catch { log('此构建未提供更新公钥') }
   const updates = new Updates({
     current:app.getVersion(), key, directory, log, fetcher:fetch, target:process.platform + '-' + process.arch,
     scheduled:app.isPackaged && !process.env.CLOSURE_PET_TEST_DATA,
@@ -272,6 +275,7 @@ async function start() {
   updateState = updates.view()
   if (updateState.version) refreshMenu()
   updates.start()
+  powerMonitor.on('resume', resume)
   tray.on('double-click', show)
   app.on('second-instance', show)
   if (mac) app.on('activate', show)

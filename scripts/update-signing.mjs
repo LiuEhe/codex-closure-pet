@@ -20,22 +20,19 @@ function provision() {
   }
 }
 
-export function publicKeys(env) {
-  const manifest = env.UPDATE_PUBLIC_KEY || ''
-  const sparkle = env.SPARKLE_PUBLIC_KEY || ''
-  if (manifest || sparkle || env.REQUIRE_UPDATE_KEYS === 'true') {
-    const key = createPublicKey({key:Buffer.from(manifest,'base64'),format:'der',type:'spki'})
-    assert.equal(key.asymmetricKeyType,'ed25519')
-    assert.equal(spki(key),manifest)
-    assert.match(sparkle,/^[\w+/]{43}=$/)
-    assert.notEqual(sparkle,raw(key))
-  }
+export function publicKeys(env = JSON.parse(readFileSync(new URL('../packaging/update-public.json',import.meta.url),'utf8'))) {
+  const manifest = env.UPDATE_PUBLIC_KEY
+  const sparkle = env.SPARKLE_PUBLIC_KEY
+  const key = createPublicKey({key:Buffer.from(manifest,'base64'),format:'der',type:'spki'})
+  assert.equal(key.asymmetricKeyType,'ed25519')
+  assert.equal(spki(key),manifest)
+  assert.match(sparkle,/^[\w+/]{43}=$/)
+  assert.notEqual(sparkle,raw(key))
   return {manifest,sparkle}
 }
 
-export function signRelease(dir, version, env) {
+export function signRelease(dir, version, env, keys = publicKeys()) {
   assert.match(version,/^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/)
-  const keys = publicKeys({...env,REQUIRE_UPDATE_KEYS:'true'})
   const load = value => createPrivateKey({key:Buffer.from(value,'base64'),format:'der',type:'pkcs8'})
   const update = load(env.UPDATE_PRIVATE_KEY)
   const sparkle = load(env.SPARKLE_PRIVATE_KEY)

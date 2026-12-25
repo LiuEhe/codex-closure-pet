@@ -9,7 +9,9 @@ contextBridge.exposeInMainWorld('settingsPanel', {
   installUpdate: () => ipcRenderer.send('panel:update', 'install'),
   setAutoCheck: (enabled: boolean) => ipcRenderer.send('panel:update', enabled),
   openReleaseNotes: () => ipcRenderer.send('panel:update', 'notes'),
-  onUpdateState: (cb: (value: unknown) => void) => ipcRenderer.on('panel:updates', (_, value) => cb(value)),
+  onUpdateState: (cb: (value: unknown) => void) => {
+    ipcRenderer.on('panel:updates', (_, value) => cb(value))
+  },
   command: (input: unknown) => ipcRenderer.invoke('panel:command', input),
   height: (value: number) => ipcRenderer.send('panel:height', value),
   onTimers: (cb: (value: unknown) => void) => { ipcRenderer.on('panel:timers', (_, value) => cb(value)) },

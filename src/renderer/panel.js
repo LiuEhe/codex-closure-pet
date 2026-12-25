@@ -84,6 +84,7 @@ function renderUpdates(state) {
   byId('package-size').textContent = size ? megabytes(size) : ''
   byId('checked').textContent = checked ? date.format(checked) : '尚未检查'
   const toggle = byId('auto-update')
+  byId('recheck').hidden = !version || !['available','ready','error'].includes(phase)
   toggle.setAttribute('aria-pressed', String(auto))
   toggle.textContent = auto ? '开' : '关'
   toggle.onclick = () => api.setAutoCheck(!auto)
@@ -119,6 +120,7 @@ function renderUpdates(state) {
   button.onclick = action || null
 }
 byId('notes').onclick = () => api.openReleaseNotes()
+byId('recheck').onclick = () => api.checkUpdate()
 byId('later').onclick = byId('update-done').onclick = () => api.close()
 api.onUpdateState(renderUpdates)
 initialPanel.then(({updates}) => renderUpdates(updates))

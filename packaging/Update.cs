@@ -38,6 +38,7 @@ internal static class Update {
                     start.UseShellExecute = true;
                     if (mode == "/allusers") start.Verb = "runas";
                     using (Process installer = Process.Start(start)) {
+                        file.Close();
                         installer.WaitForExit();
                         if (installer.ExitCode != 0) throw new InvalidOperationException();
                     }

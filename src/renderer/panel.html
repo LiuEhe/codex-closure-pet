@@ -46,6 +46,8 @@ nav button.new::after{content:"";position:absolute;right:5px;top:4px;width:6px;h
 #updates .product{display:flex;align-items:center;gap:12px;padding:9px 2px 13px}
 #updates svg{color:#b2b8ff;background:#363954;border-radius:12px;padding:8px}
 #updates h2{font-size:16px}
+#recheck{margin-left:auto;color:#bbc1ff;background:none;border:none;font-size:20px;padding:3px 7px}
+#recheck:hover{background:#383c50}
 #updates .row span{color:#eef0ff}
 #updates .row{min-height:30px}
 #update-status{margin:14px 0 12px;color:#bcc2ff;overflow-wrap:anywhere}
@@ -187,7 +189,8 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 <div class="product">
 <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 <path d="M12 4v11m-5-5 5 5 5-5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-<div><h2>可露希尔桌宠</h2><small>Codex Closure Pet</small></div></div>
+<div><h2>可露希尔桌宠</h2><small>Codex Closure Pet</small></div>
+<button id="recheck" title="重新检查更新" aria-label="重新检查更新" hidden>↻</button></div>
 <div class="row">当前版本<span id="installed"></span></div>
 <div class="row" hidden>最新版本<span id="latest"></span></div>
 <div class="row" hidden>更新大小<span id="package-size"></span></div>
