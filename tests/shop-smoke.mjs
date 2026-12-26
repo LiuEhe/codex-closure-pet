@@ -108,3 +108,68 @@ export async function shopSmoke({win,js,until,root,terminal,run,go,capture,snaps
   }
   console.log('Shop, inventory, wallet, decorations, gift caps, quiet mode and interruptions passed')
 }
+
+export async function prankSmoke({win,js,until,root,terminal,run,go,capture,snapshot,signal,open,ready}) {
+  const save=async name=>{
+    if (process.argv.includes('--capture')) await writeFile(join(root,'build','prank-'+name+'.png'),
+      (await win.webContents.capturePage()).toPNG())
+  }
+  const trigger=async()=>{
+    for(let i=0;i<3;i++) await go('shop')
+    await until(()=>js('__closurePet.grinning'),'grin')
+  }
+  const bubble='document.getElementById("closure-pet-bubble")?.textContent'
+  const record=process.argv.includes('--record')
+  const initial=await snapshot()
+  if(record) await js('('+recordPet.toString()+')()')
+  const start=Date.now()
+  await trigger()
+  const active=await snapshot()
+  assert.ok(active.prankUntil-start>=15000 && active.prankUntil-Date.now()<=15000)
+  await capture('prank')
+  await pause(350)
+  await save('grin')
+  const cards=await run(`Array.from(document.querySelectorAll('.prank .goods'),button=>({
+    id:button.dataset.item,disabled:button.disabled,price:button.querySelector('.price').innerText.replaceAll(',','')
+  }))`)
+  assert.equal(cards.length,9)
+  for(const card of cards) {
+    const item=initial.shop.items.find(item=>item.id===card.id)
+    assert.ok(card.disabled && card.price.includes(String(Math.round(item.cost*130/100))))
+  }
+  const buy=await run(`window.terminal.command({action:"buy",id:"coffee",op:crypto.randomUUID(),
+    quantity:1,quote:${JSON.stringify(initial.shop.quote)}})`)
+  assert.match(buy.error,/暂停采购/)
+  assert.deepEqual(buy.state.shop,initial.shop)
+  await go('bag')
+  await go('shop')
+  assert.equal((await snapshot()).prankUntil,active.prankUntil)
+  terminal.close()
+  await until(()=>terminal.isDestroyed(),'close mid-prank')
+  open()
+  await ready()
+  await go('shop')
+  assert.equal((await snapshot()).prankUntil,active.prankUntil)
+  await pause(Math.max(0,active.prankUntil-Date.now()-900))
+  assert.ok(await js('__closurePet.grinning'))
+  await save('late')
+  await until(()=>js(bubble+'==="骗你的啦" && !__closurePet.grinning'),'punchline',3000)
+  const elapsed=Date.now()-start
+  assert.ok(elapsed>=15000 && elapsed<16500,'deadline '+elapsed)
+  await until(()=>run('!document.querySelector(".prank") && document.querySelector("#toast").textContent==="骗你的啦"'),'price reset')
+  await capture('reveal')
+  await save('reveal')
+  const final=await snapshot()
+  assert.deepEqual(final.shop,initial.shop)
+  assert.equal(final.prankUntil,0)
+  assert.equal(await run('document.querySelectorAll(".goods:enabled").length'),9)
+  await until(()=>js('__closurePet.animation==="Idle"'),'return to Idle')
+  await trigger()
+  await pause(450)
+  await signal('approval')
+  await until(()=>js('__closurePet.animation==="Special_A" && !__closurePet.grinning'),'approval cancels grin')
+  await pause(400)
+  await save('interrupt')
+  if(record) await writeFile(join(root,'build','prank.webm'),await js('window.finishRecording()'))
+  console.log('Price prank, 9 items, reopen, blocked purchase, reveal at '+elapsed+'ms, approval passed')
+}

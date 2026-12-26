@@ -69,6 +69,12 @@ export async function terminalSmoke({win,js,until,root,menu,click,signal}) {
   assert.ok(await run('window.terminal.command({action:"favorite",id:"L499",value:true}).then(r=>r.error)'))
   assert.ok(await run('window.terminal.command({action:"profile",name:"x",birthday:"",trust:999}).then(r=>r.error)'))
   assert.equal((await snapshot()).rank.points,initial.rank.points)
+  if(process.argv.includes('--prank')) {
+    const {prankSmoke}=await import('./shop-smoke.mjs')
+    await prankSmoke({win,js,until,root,terminal,run,go,capture,snapshot,signal,open,ready})
+    terminal.close()
+    return
+  }
   if(process.argv.includes('--shop')) {
     const {shopSmoke}=await import('./shop-smoke.mjs')
     await shopSmoke({win,js,until,root,terminal,run,go,capture,snapshot,signal,click})
