@@ -116,7 +116,7 @@ export async function prankSmoke({win,js,until,root,terminal,run,go,capture,snap
   }
   const trigger=async()=>{
     for(let i=0;i<3;i++) await go('shop')
-    await until(()=>js('__closurePet.grinning'),'grin')
+    await until(()=>js('__closurePet.smiling'),'smile')
   }
   const bubble='document.getElementById("closure-pet-bubble")?.textContent'
   const record=process.argv.includes('--record')
@@ -128,7 +128,9 @@ export async function prankSmoke({win,js,until,root,terminal,run,go,capture,snap
   assert.ok(active.prankUntil-start>=15000 && active.prankUntil-Date.now()<=15000)
   await capture('prank')
   await pause(350)
-  await save('grin')
+  const happyFace=['HM_L4_Eyelash','HM_R4_Eyelash','HM_Mouth4']
+  assert.deepEqual(await js('__closurePet.expression'),happyFace)
+  await save('smile')
   const cards=await run(`Array.from(document.querySelectorAll('.prank .goods'),button=>({
     id:button.dataset.item,disabled:button.disabled,price:button.querySelector('.price').innerText.replaceAll(',','')
   }))`)
@@ -151,9 +153,10 @@ export async function prankSmoke({win,js,until,root,terminal,run,go,capture,snap
   await go('shop')
   assert.equal((await snapshot()).prankUntil,active.prankUntil)
   await pause(Math.max(0,active.prankUntil-Date.now()-900))
-  assert.ok(await js('__closurePet.grinning'))
+  assert.ok(await js('__closurePet.smiling'))
+  assert.deepEqual(await js('__closurePet.expression'),happyFace)
   await save('late')
-  await until(()=>js(bubble+'==="骗你的啦" && !__closurePet.grinning'),'punchline',3000)
+  await until(()=>js(bubble+'==="骗你的啦" && !__closurePet.smiling'),'punchline',3000)
   const elapsed=Date.now()-start
   assert.ok(elapsed>=15000 && elapsed<16500,'deadline '+elapsed)
   await until(()=>run('!document.querySelector(".prank") && document.querySelector("#toast").textContent==="骗你的啦"'),'price reset')
@@ -164,11 +167,13 @@ export async function prankSmoke({win,js,until,root,terminal,run,go,capture,snap
   assert.equal(final.prankUntil,0)
   assert.equal(await run('document.querySelectorAll(".goods:enabled").length'),9)
   await until(()=>js('__closurePet.animation==="Idle"'),'return to Idle')
+  assert.deepEqual(await js('__closurePet.expression'),['HM_L_Eyelash','HM_R_Eyelash','HM_Mouth1'])
   await trigger()
   await pause(450)
   await signal('approval')
-  await until(()=>js('__closurePet.animation==="Special_A" && !__closurePet.grinning'),'approval cancels grin')
+  await until(()=>js('__closurePet.animation==="Special_A" && !__closurePet.smiling'),'approval cancels smile')
   await pause(400)
+  assert.deepEqual(await js('__closurePet.expression'),['HM_L4_Eyelash','HM_R4_Eyelash','HM_Mouth1'])
   await save('interrupt')
   if(record) await writeFile(join(root,'build','prank.webm'),await js('window.finishRecording()'))
   console.log('Price prank, 9 items, reopen, blocked purchase, reveal at '+elapsed+'ms, approval passed')

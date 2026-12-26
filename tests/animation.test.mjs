@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PoseOffsets, smirk } from '../build/pet/animation/pose.js'
+import { PoseOffsets, smileTimelines } from '../build/pet/animation/pose.js'
 import { planWalk, walkPose } from '../build/pet/animation/walk.js'
 
 test('overlapping effects restore each bone once, including after cancellation', () => {
@@ -44,18 +44,13 @@ test('walk holds the planted foot at a fixed world position and lands on the tar
   }
 })
 
-test('price prank squints relative to blink keys and restores the full pose on interruption',()=>{
-  const bones={HM_L_Eyeroot:{x:1,y:2,rotation:3,scaleX:1,scaleY:0.6},
-    HM_Mouth:{x:0,y:6,rotation:0,scaleX:1,scaleY:0.9}}
-  const original=structuredClone(bones)
-  const pose=new PoseOffsets({findBone:name=>bones[name]})
-  for (let i=1;i<150;i++) {
-    smirk(pose,i/10,15-i/10)
-    assert.ok(bones.HM_L_Eyeroot.scaleY<0.6)
-    assert.ok(bones.HM_Mouth.rotation>0 && bones.HM_Mouth.scaleX>1)
-    pose.restore()
-    assert.deepEqual(bones,original)
-  }
-  smirk(pose,15,0)
-  assert.deepEqual(bones,original)
+test('price prank layers the original Happy eyes and mouth without changing body or draw order',()=>{
+  const named=name=>({name})
+  const rig={bones:['HM_Chest','HM_Mouth','HM_L_Eyeroot','HM_R_Eyeroot'].map(named),
+    slots:['HM_L_Eyelash','HM_R_Eyelash','HM_Mouth1','HM_L2_Arm','BG_Star'].map(named)}
+  const tracks=[...rig.bones.map((_,boneIndex)=>({boneIndex})),...rig.slots.map((_,slotIndex)=>({slotIndex})),{}]
+  const original=structuredClone(tracks)
+  const face=smileTimelines(rig,tracks)
+  assert.deepEqual(face,tracks.slice(1,7))
+  assert.deepEqual(tracks,original)
 })

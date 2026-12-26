@@ -392,6 +392,7 @@
     idleActions()
     // Restore unkeyed targets before applying Spine. Offsets never accumulate.
     pose.restore()
+    if (prankUntil && (!quietIdle() || drag || (timerView?.running && timerView.phase === 'focus'))) stopPrank()
     pet.state.update(dt)
     // 思考循环：手动推相位（entry.timeScale 已置 0，update 不会自己走）
     if (pet.think && pet.current === 'Special_B') {
@@ -428,10 +429,7 @@
     }
     pet.state.apply(pet.skeleton)
     stepPose(dt)
-    if (prankUntil && (!quietIdle() || drag || (timerView?.running && timerView.phase === 'focus'))) stopPrank()
-    if (prankUntil) {
-      grin(pose, (performance.now()-prankStarted)/1000, (prankUntil-Date.now())/1000)
-    } else if (quietIdle()) {
+    if (quietIdle() && !prankUntil) {
       if (settings.gaze && (pointer || gaze.x || gaze.y || gaze.tilt)) {
         gaze.apply(dt, pose, face, pointer && !drag && pet.pos ? modelPoint(pointer) : null)
       }
@@ -600,9 +598,10 @@
   }
   var nextChat = 0
   var profile
-  var prankUntil = 0, grin, prankStarted
+  var prankUntil = 0, smile
   function stopPrank() {
     prankUntil = 0
+    pet.state.setEmptyAnimation(1, 0)
     if (bubbleShown && bubbleOwner === 'chat') hideBubble()
   }
   function pricePrank(until) {
@@ -619,7 +618,10 @@
     cancelMotion()
     if (!quietIdle() || drag || until <= Date.now()) return
     resetReaction()
-    prankStarted = performance.now()
+    // Hold Happy's natural closed-eye smile without looping the jump.
+    var expression = pet.state.setAnimationWith(1, smile, false)
+    expression.trackTime = 0.4
+    expression.timeScale = 0
     prankUntil = until
     showBubble('嘿嘿，全部涨价 30%！', until - Date.now(), 'chat')
   }
@@ -1323,8 +1325,8 @@
     var graphicsBoot = false
     try {
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
-      var PoseOffsets, Gaze, Particles
-      ;[dialogue, gestures, walk, { PoseOffsets, smirk: grin }, { Gaze }, zones, { Particles }] = await Promise.all([
+      var PoseOffsets, smileTimelines, Gaze, Particles
+      ;[dialogue, gestures, walk, { PoseOffsets, smileTimelines }, { Gaze }, zones, { Particles }] = await Promise.all([
         import('/dialogue.js'), import('/interaction/pointer.js'), import('/animation/walk.js'),
         import('/animation/pose.js'), import('/animation/gaze.js'), import('/animation/touch.js'), import('/effects/particles.js')])
       gaze = new Gaze()
@@ -1469,6 +1471,8 @@
       })
 
       var state = new spine.AnimationState(stateData)
+      var happy = data.findAnimation('Happy')
+      smile = new spine.Animation('PriceSmile', smileTimelines(data, happy.timelines), happy.duration)
       var interact = data.animations.filter(function (a) { return a.name === 'Interact' })[0]
       pet.interactDuration = interact ? interact.duration : 5.93
 
@@ -1503,7 +1507,12 @@
         get walking() { return !!motion },
         zoneAt,
         get gaze() { return [gaze.x, gaze.y, gaze.tilt] },
-        get grinning() { return !!prankUntil },
+        get smiling() { return pet.state.getCurrent(1)?.animation === smile },
+        get expression() {
+          return ['HM_L_Eyelash','HM_R_Eyelash','HM_Mouth1'].map(function (name) {
+            return skeleton.findSlot(name).getAttachment()?.name
+          })
+        },
         get stroking() { return !!drag?.stroke },
         get particles() { return particles.count },
         get flipped() { return pet.flipped },
