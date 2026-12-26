@@ -156,3 +156,35 @@ test('invalid and future wallet files are preserved',t=>{
     assert.equal(readFileSync(file,'utf8'),raw)
   }
 })
+
+test('a blocked pair refuses new trades, retry finishes the first one and clears the warning',t=>{
+  const {dir,p,open}=fixture(t)
+  const order=command(p,'coffee')
+  const blocker=join(dir,'economy.json.'+process.pid+'.tmp')
+  mkdirSync(blocker)
+  assert.match(p.command(order,now),/待恢复/)
+  assert.match(p.command(command(p,'parts'),now),/待恢复/)
+  assert.ok(p.command({action:'retry'},now))
+  rmdirSync(blocker)
+  assert.equal(p.command({action:'retry'},now),'')
+  assert.equal(find(p,'coffee').count,1)
+  assert.equal(find(p,'parts').count,0)
+  assert.match(p.command(order,now),/已处理/)
+  assert.deepEqual(state(open()).shop,state(p).shop)
+})
+
+test('receipt retry after interrupted focus payout does not double trust, rounds or coins',t=>{
+  const {dir,p,open}=fixture(t)
+  const event={kind:'focus.completed',id:'round',at}
+  const blocker=join(dir,'economy.json.'+process.pid+'.tmp')
+  mkdirSync(blocker)
+  assert.equal(p.record(event),false)
+  assert.equal(state(p).focus,0)
+  rmdirSync(blocker)
+  const restored=open()
+  assert.ok(restored.record(event))
+  assert.equal(state(restored).focus,1)
+  assert.equal(state(restored).rank.points,10)
+  assert.equal(state(restored).shop.income.find(r=>r.key==='focus').earned,50)
+  assert.equal(state(restored).shop.ledger.filter(r=>r.title.includes('开工啦')).length,1)
+})

@@ -12,6 +12,9 @@ export function seed(dir) {
   const date=new Date()
   date.setDate(date.getDate()-11)
   const p=createProfile(dir,assert.fail,date)
+  if(process.argv.includes('--shop')) {
+    for(let i=1;i<=80;i++) p.visit(new Date(+date-i*86400000))
+  }
   for(let i=0;i<11;i++) {
     date.setDate(date.getDate()+1)
     p.visit(date)
@@ -66,6 +69,12 @@ export async function terminalSmoke({win,js,until,root,menu,click,signal}) {
   assert.ok(await run('window.terminal.command({action:"favorite",id:"L499",value:true}).then(r=>r.error)'))
   assert.ok(await run('window.terminal.command({action:"profile",name:"x",birthday:"",trust:999}).then(r=>r.error)'))
   assert.equal((await snapshot()).rank.points,initial.rank.points)
+  if(process.argv.includes('--shop')) {
+    const {shopSmoke}=await import('./shop-smoke.mjs')
+    await shopSmoke({win,js,until,root,terminal,run,go,capture,snapshot,signal,click})
+    terminal.close()
+    return
+  }
   await capture('home')
   terminal.minimize()
   await until(()=>terminal.isMinimized(),'minimized')

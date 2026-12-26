@@ -118,6 +118,8 @@ async function smoke() {
       'build/pet/animation/gaze.js','build/pet/animation/touch.js','build/pet/effects/particles.js',
       'build/companion/profile.js','build/storage/store.js','build/preload/index.cjs','build/preload/panel.cjs',
       'build/pet/dialogue-catalog.js','build/main/terminal-window.js','build/preload/terminal.cjs',
+      'build/companion/shop.js','build/companion/wallet.js','build/companion/inventory.js','build/storage/pair.js',
+      'build/pet/effects/art.js','src/renderer/terminal/shop.js',
       'build/companion/achievements.js','build/companion/progress.js','build/companion/trust.js','build/companion/rewards.js',
       'src/renderer/terminal/index.html','src/renderer/terminal/app.js','src/renderer/terminal/styles.css','icon.png',
       'build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js',
