@@ -433,7 +433,8 @@
         gaze.apply(dt, pose, face, pointer && !drag && pet.pos ? modelPoint(pointer) : null)
       }
       touch.apply(dt, pose)
-    } else resetReaction()
+    } else if (celebrating && layers.overlay === 'Happy') { gaze.reset(); touch.reset() }
+    else { celebrating = false; resetReaction() }
     pet.skeleton.updateWorldTransform()
     particles.draw(dt, settings.opacity)
 
@@ -587,16 +588,18 @@
       var alert = alertQueue.shift()
       if (alert.expiresAt <= Date.now()) continue
       visibleQuota = alert
-      quotaPhrase = dialogue.say(alert.recovery ? 'restored' : alert.remaining === 0 ? 'empty'
+      var phrase = dialogue.choose(alert.recovery ? 'restored' : alert.remaining === 0 ? 'empty'
         : alert.remaining <= 10 ? 'urgent' : 'low')
-      showBubble(quotaMessage(alert), 5200, 'quota')
+      quotaPhrase = phrase.text
+      showBubble(quotaMessage(alert), 5200, 'quota', phrase.id)
       return
     }
   }
   var nextChat = 0
   var profile
   function say(scene) {
-    return dialogue.say(scene).replace(/^博士(?=[，！？、的])/, function () { return profile.name })
+    var line = dialogue.choose(scene)
+    return {id:line.id, text:line.text.replace(/^博士(?=[，！？、的])/, function () { return profile.name })}
   }
   var lastGreeting = ''
   function scheduleChat() { nextChat = performance.now() + (15 + Math.random() * 15) * 60000 / settings.chatRate }
@@ -618,8 +621,13 @@
     var key = date.toDateString() + greeting
     var scene = lastGreeting !== key ? dialogue.specialDay(date) || greeting
       : Math.random() < 0.15 ? 'stretch' : Math.random() < 0.3 ? 'shop' : 'idle'
+    var repeat = lastGreeting === key
     lastGreeting = key
-    showBubble(say(scene), 5200, 'chat')
+    if (repeat && profile.level >= 3 && Math.random() < 0.2) {
+      showBubble(profile.name + '，熟客的零件我都留好啦。', 5200, 'chat')
+    } else if (!repeat && !dialogue.specialDay(date) && profile.level >= 2 && Math.random() < 0.2) {
+      showBubble(profile.name + '，你的专属工位已经准备好了！', 5200, 'chat')
+    } else showBubble(say(scene), 5200, 'chat')
   }
   function idleActions() {
     showQuotaAlert()
@@ -663,7 +671,7 @@
     event.preventDefault()
     cancelMotion()
     var area = settings.stroke && quietIdle() ? zoneAt(event.clientX, event.clientY) : 'body'
-    drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false,
+    drag = { id: event.pointerId, interactionId:crypto.randomUUID(), x: event.screenX, y: event.screenY, moved: false,
       zone: area, since: performance.now(), lastX: event.clientX, lastPulse: -Infinity }
     if (area === 'head') drag.holdTimer = setTimeout(beginStroke, 350)
     document.body.setPointerCapture(event.pointerId)
@@ -716,14 +724,19 @@
     // main 清除 hit 状态后重新同步，避免停在刚松开的角色上时被穿透。
     lastHit = false
     updateHit({ x: event.clientX, y: event.clientY })
-    if (press.stroke && Number.isFinite(press.lastPulse) && quietIdle()) api.touched('stroke')
+    if (press.stroke && Number.isFinite(press.lastPulse) && quietIdle()) {
+      api.touched('stroke', press.interactionId)
+      if (profile.level >= 4 && !bubbleShown && Math.random() < 0.15) {
+        showBubble('嘘，给你开通了采购部的秘密频道。', 4000, 'chat')
+      }
+    }
     if (press.stroke || press.moved || panelOpen || (bubbleShown && ['notice','quota','codex'].includes(bubbleOwner))) {
       clicks = 0
     } else if (tasks.count || latestView.activity !== 'IDLE') {
       clicks = 0
       showBubble(taskSummary() || activityLabels[latestView.activity], 5200)
     } else {
-      api.touched('tap')
+      api.touched('tap', press.interactionId)
       if (press.zone !== 'body' && quietIdle()) {
         react(press.zone, event.clientX, event.clientY, event.clientX - innerWidth / 2)
         playSound('click')
@@ -933,7 +946,7 @@
       if (pet.segment) pet.segment.autonomous = false
       noticeAnimation = true
     }
-    showBubble(n.text, 6000, 'notice')
+    showBubble(n.text, 6000, 'notice', n.title === '定时提醒' ? undefined : n.lineId)
     playSound(n.happy ? 'coin' : 'click')
     api.acknowledge(n.id, true)
   }
@@ -1037,6 +1050,7 @@
       '<path d="' + bubblePath(w, h, tailX, tailUp) + '" fill="#000" fill-opacity=".32" transform="translate(3,3)"/>' +
       '<path d="' + bubblePath(w, h, tailX, tailUp) + '" fill="#ffffff" stroke="#20232a" stroke-width="2"/>'
 
+    if (profile?.level >= 4 && ['chat','info'].includes(bubbleOwner)) bubbleSvg.lastElementChild.setAttribute('fill','#fff0be')
     bubbleTextEl.style.left = (BUBBLE_PAD + 2) + 'px'
     bubbleTextEl.style.top = ((tailUp ? TAIL_H : 0) + BUBBLE_PAD + 1) + 'px'
     bubbleTextEl.textContent = lines.join('\n')
@@ -1055,7 +1069,8 @@
       parts.push((tasks.count > 1 ? '最长' : '') + '已用' + (seconds < 60 ? seconds + '秒' : Math.floor(seconds / 60) + '分钟'))
     }
     var scene = dialogue.workScene(tasks.approvals ? 'WAITING_APPROVAL' : latestView.activity, tasks.count, seconds)
-    return parts.join('，') + '。\n' + dialogue.say(scene)
+    var line = dialogue.choose(scene)
+    return {id:line.id,text:parts.join('，') + '。\n' + line.text}
   }
   var activityLabels = {
     IDLE: '等候博士的指示~', THINKING: '正在思考', WORKING: '正在使用工具',
@@ -1136,8 +1151,14 @@
     bubbleEl.style.opacity = '0'
   }
 
-  function showBubble(eventText, eventMs, owner) {
+  var bubbleSequence = 0
+  function showBubble(eventText, eventMs, owner, lineId) {
     if (!settings.bubble || (!eventText && bubbleShown && bubbleOwner === 'notice')) return
+    if (eventText && typeof eventText === 'object') {
+      lineId = eventText.id
+      eventText = eventText.text
+    }
+    var sequence = ++bubbleSequence
     bubbleOwner = owner || 'info'
     ensureFont()
     var wasVisible = bubbleShown
@@ -1150,6 +1171,13 @@
     }
     refreshBubble()
     bubbleShown = true
+    // A line replaced before its first paint is not a collection entry.
+    if (lineId && !document.hidden) requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        if (sequence === bubbleSequence && bubbleShown && settings.bubble && !document.hidden &&
+            bubbleEl?.isConnected && bubbleEl.offsetHeight > 0) api.lineShown(lineId)
+      })
+    })
     drawTimer()
     // 新内容才重新"弹"一次；只是刷新数字时不打断动画
     if (!wasVisible || eventText) popBubbleIn()
@@ -1168,6 +1196,7 @@
   }
 
   // 反馈序号在主进程生成。底层活动仍会更新，但反馈不会打断正在播放的点击段或 Talk。
+  var celebrating = false
   var lastFeedback = 0
   var displayedActivity = 'IDLE'
   var deferredFeedback = null
@@ -1186,7 +1215,7 @@
     if (!visual) return
     lastFeedback = feedback.sequence
     if (visual[0]) playOverlay(visual[0])
-    showBubble(dialogue.say(visual[1]), 3600, 'codex')
+    showBubble(dialogue.choose(visual[1]), 3600, 'codex')
     if (visual[2]) playSound(visual[2])
   }
 
@@ -1216,7 +1245,7 @@
       : view.activity === 'WAITING_APPROVAL' ? 'Special_A'
       : view.activity === 'THINKING' || view.activity === 'WORKING' ? 'Special_B' : null
     deferredFeedback = view.feedback?.sequence > lastFeedback ? view.feedback : null
-    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(dialogue.say('approval'), 3600, 'codex')
+    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(dialogue.choose('approval'), 3600, 'codex')
     renderFeedback()
     syncAnimation(false)
   }
@@ -1290,6 +1319,15 @@
       var initial = await api.initialize()
       profile = initial.profile
       api.onProfile(function (value) { profile = value })
+      api.onLevel(function (title) {
+        if (phase !== 'running' || !quietIdle() || drag || bubbleShown ||
+            (timerView?.running && timerView.phase === 'focus')) return
+        celebrating = true
+        playOverlay('Happy')
+        noticeAnimation = true
+        if (settings.particles) particles.emit(innerWidth/2,pet.pos.y+52*settings.size,settings.size,false)
+        showBubble('信赖升级 · ' + title, 3600, 'chat')
+      })
       Object.assign(settings, initial.appearance)
       scheduleIdle()
       scheduleChat()

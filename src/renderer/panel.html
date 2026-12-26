@@ -41,7 +41,7 @@ small,#status{color:#abb3cb;font-size:11px}
 footer button{flex:1;padding:7px 0}
 [hidden]{display:none!important}
 nav{display:flex;gap:3px;padding:3px;background:#15171f;border-radius:9px;margin-bottom:10px;position:sticky;top:0;z-index:1}
-nav::before{content:"";position:absolute;inset:-14px -10px -5px;z-index:-1;background:#1d1f28;pointer-events:none}
+nav::before{content:"";position:absolute;inset:-14px 0 -5px;z-index:-1;background:#1d1f28;pointer-events:none}
 nav::after{content:"";position:absolute;inset:0;background:#15171f;border-radius:9px;z-index:-1;pointer-events:none}
 nav button{flex:1;position:relative;border:none;background:none;color:#abb3cb;padding:6px 2px}
 nav button.new::after{content:"";position:absolute;right:5px;top:4px;width:6px;height:6px;border-radius:50%;background:#ff967c}
@@ -104,6 +104,8 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 #stats{color:#c2c7de;font-size:12px}
 #timer footer button{flex:1}
 #timer summary{cursor:pointer;color:#cdd2eb;padding:7px 0}
+#terminal{display:flex;width:100%;justify-content:space-between;align-items:center;font-weight:600;color:#ffdf83;background:#35332e;border-color:#665a3d;padding:7px 10px;margin:4px 0}
+#terminal:hover{background:#4e4635}
 #interaction summary{cursor:pointer;color:#ccd2ed;padding:6px 0}
 #interaction[open]{border-block:1px solid #3b3e50;margin:5px 0;padding:3px 0 7px}
 #interaction .row{min-height:36px}
@@ -139,6 +141,7 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 <div class="row">音效<span style="flex:1"></span><button id="sound" aria-label="音效"></button><input aria-label="音量" id="volume" type="range" min="0" max="100" step="5"><output for="volume"></output></div>
 <div class="row">自主行走<button id="walk" aria-label="自主行走"></button></div>
 <div class="row">自主互动<button id="interact" aria-label="自主互动"></button></div>
+<button id="terminal">采购部终端<span aria-hidden="true">↗</span></button>
 <details id="interaction">
 <summary>互动设置</summary>
 <div class="row">视线跟随<button id="gaze" aria-label="视线跟随"></button></div>

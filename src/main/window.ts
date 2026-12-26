@@ -1,5 +1,4 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
-import { randomUUID } from 'node:crypto'
 import type { createProfile } from '../companion/profile.js'
 import type { IpcMainEvent, IpcMainInvokeEvent, NativeImage, Rectangle } from 'electron'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +12,7 @@ import type { UpdateControls } from './update-view.js'
 
 export function createPetWindow(settings: Settings, save: () => void, view: () => PetView,
     log: (message: string) => void, forceCanvas: boolean, icon: NativeImage,
-    profile: ReturnType<typeof createProfile>, refreshQuota: () => void, summary: () => unknown) {
+    profile: ReturnType<typeof createProfile>, openTerminal:()=>void, refreshQuota: () => void, summary: () => unknown) {
   type Tab = 'pet' | 'reminders' | 'timer' | 'updates'
   let updates: UpdateControls | undefined
   let tab: Tab = 'pet'
@@ -245,11 +244,28 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (!trusted(event)) throw new Error('Invalid renderer')
     ready = true
     previousPointer = null
-    return { appearance: settings.appearance, left: leftSide(), view: view(), tasks: summary(), timer: reminders?.snapshot().pomodoro, profile: profile.view() }
+    return { appearance: settings.appearance, left: leftSide(), view: view(), tasks: summary(), timer: reminders?.snapshot().pomodoro, profile: profile.petView() }
   })
-  listen('pet:touched', gesture => {
+  let previous=profile.petView()
+  const unsubscribe=profile.subscribe(change=>{
+    const next=profile.petView()
+    if (next.name!==previous.name || next.birthday!==previous.birthday || next.level!==previous.level) {
+      send('pet:profile',next)
+    }
+    previous=next
+    panelSend('panel:profile',next)
+    if (change.level && win.isVisible() && view().activity==='IDLE') send('pet:level',change.level)
+  })
+  listen('pet:line',lineId=>{
+    if (typeof lineId==='string' && win.isVisible() && settings.appearance.bubble) {
+      profile.record({kind:'pet.dialogueShown',lineId,id:lineId,at:Date.now()})
+    }
+  })
+  listen('pet:touched', input => {
+    if (!isRecord(input) || typeof input.id!=='string' || !/^[a-f0-9-]{36}$/.test(input.id)) return
+    const {gesture,id}=input
     if ((gesture === 'tap' || gesture === 'stroke') && win.isVisible() && !panel && view().activity === 'IDLE') {
-      profile.touch({kind:'pet.touched',gesture,at:Date.now(),id:randomUUID()})
+      profile.touch({kind:'pet.touched',gesture,at:Date.now(),id})
     }
   })
   listen('pet:greeted', () => profile.greet(new Date()))
@@ -299,11 +315,10 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   })
   ipcMain.handle('panel:profile', (event,input) => {
     if (!trustedPanel(event)) throw new Error('Invalid renderer')
-    const result = profile.edit(input)
-    if (!result.warning) send('pet:profile',result)
-    return result
+    return profile.edit(input)
   })
   listen('panel:update', action => updates?.command(action))
+  listen('panel:terminal',()=>{ panel?.close(); openTerminal() })
   listen('panel:close', () => panel?.close())
   listen('panel:refresh', refreshQuota)
   listen('panel:appearance', (value) => {
@@ -386,6 +401,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   win.once('ready-to-show', () => win.showInactive())
   win.on('close', () => panel?.close())
   win.once('closed', () => {
+    unsubscribe()
     clearInterval(pointerTimer)
     stopSnap()
     screen.removeListener('display-removed', reflow)

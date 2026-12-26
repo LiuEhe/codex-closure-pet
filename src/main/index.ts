@@ -7,6 +7,7 @@ import { installWindows } from '../updates/windows.js'
 import { installMac } from '../updates/mac.js'
 import { join, resolve } from 'node:path'
 import { registerResources } from './resources.js'
+import { createTerminal } from './terminal-window.js'
 import { createPetWindow } from './window.js'
 import { loadSettings, writeJson } from './settings.js'
 import type { Activity, Feedback, PetView } from '../pet/types.js'
@@ -70,11 +71,15 @@ async function start() {
 
   registerResources(materialRoot)
   const profile = createProfile(directory, log)
-  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon, profile,
+  let connected=false
+  const terminal=createTerminal(profile, icon, ()=>timing, ()=>connected,
+    ()=>snapshot.activity!=='IDLE' || !!snapshot.feedback || !!codexMenu.tasks.summary().count, log)
+  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon, profile, terminal.open,
     () => void codexMenu.refresh(), () => codexMenu.tasks.summary())
   const { win, send } = desktop
   function checkDay() {
-    if (profile.visit(new Date())) desktop.panelSend('panel:profile',profile.view())
+    profile.visit(new Date())
+    profile.flush()
   }
   const dayTimer = setInterval(checkDay, 60_000)
   function publish() {
@@ -94,8 +99,13 @@ async function start() {
     () => desktop.openSettings(), state => {
       const quota = state.quota
       desktop.panelSend('panel:quota', {...state, quota: quota && {...quota, owner:undefined}})
-      if (!quota || state.loading) return
-      if (quota.owner) codexMenu.tasks.identify(quota.owner)
+      if (!state.loading && connected!==!!quota?.owner) {
+        connected=!!quota?.owner
+        terminal.refresh()
+      }
+      if (state.loading) return
+      codexMenu.tasks.identify(quota?.owner)
+      if (!quota) return
       if (settings.quotaOwner !== quota.owner || (firstReading && !quota.owner)) {
         settings.alerts = {}
         recovery = undefined
@@ -191,6 +201,7 @@ async function start() {
   function updateTimer(next: TimerView) {
     const changed = !timing || timing.phase !== next.phase || timing.running !== next.running
     timing = next
+    terminal.clockChanged()
     if (changed) refreshMenu()
     const label = timerLabel()
     const item = menu.getMenuItemById('timer')
@@ -206,6 +217,7 @@ async function start() {
     menu = Menu.buildFromTemplate([
       { label: '显示桌宠', click: show },
       { label: '隐藏桌宠', click: () => win.hide() },
+      { id:'terminal', label:'采购部终端', click:terminal.open },
       { label: '桌宠设置', click: () => desktop.openSettings() },
       { label: '提醒管理', click: () => desktop.openSettings('reminders') },
       { id: 'timer', label: timerLabel(), click: () => desktop.openSettings('timer') },
@@ -270,7 +282,7 @@ async function start() {
     },
     async install(pkg, path) {
       if (!app.isPackaged) throw new UpdateError('开发环境无法安装更新。')
-      if (!flush() || !reminders.checkpoint() || !codexMenu.tasks.checkpoint()) {
+      if (!profile.flush() || !flush() || !reminders.checkpoint() || !codexMenu.tasks.checkpoint()) {
         throw new UpdateError('无法保存当前数据，已暂停安装。')
       }
       if (mac) return installMac(process.resourcesPath, pkg, path)
@@ -283,6 +295,7 @@ async function start() {
   if (updateState.version) refreshMenu()
   updates.start()
   powerMonitor.on('resume', resume)
+  win.once('closed',terminal.close)
   tray.on('double-click', show)
   app.on('second-instance', show)
   if (mac) app.on('activate', show)

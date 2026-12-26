@@ -10,8 +10,10 @@ function listen<T>(channel: string, callback: (value: T) => void) {
 
 contextBridge.exposeInMainWorld('closurePet', {
   initialize: () => ipcRenderer.invoke('pet:initialize'),
+  lineShown: (id:string) => ipcRenderer.send('pet:line', id),
+  onLevel: (callback:(title:string)=>void) => listen('pet:level',callback),
   onProfile: (callback: (value: unknown) => void) => listen('pet:profile', callback),
-  touched: (gesture: 'tap' | 'stroke') => ipcRenderer.send('pet:touched',gesture),
+  touched: (gesture: 'tap' | 'stroke', id:string) => ipcRenderer.send('pet:touched',{gesture,id}),
   greeted: () => ipcRenderer.send('pet:greeted'),
   onAppearance: (callback: (settings: PetAppearance) => void) => listen('pet:appearance', callback),
   walk: () => ipcRenderer.invoke('pet:walk'),

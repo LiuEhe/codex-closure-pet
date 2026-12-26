@@ -38,7 +38,16 @@ function showVisits(profile) {
     ? '初见 ' + profile.firstSeen + ' · ' + profile.days + ' 天 · 互动 ' + profile.touches + ' 次'
     : '暂无记录'
 }
-api.onProfile(showVisits)
+byId('terminal').onclick = () => api.openTerminal()
+let editingProfile = false
+byId('profile').oninput = () => { editingProfile = true }
+api.onProfile(profile => {
+  showVisits(profile)
+  if (!editingProfile) {
+    byId('nickname').value=profile.name
+    byId('birthday').value=profile.birthday
+  }
+})
 initialPanel.then(({profile}) => {
   showVisits(profile)
   byId('nickname').value = profile.name
@@ -49,7 +58,10 @@ byId('profile').onsubmit = async event => {
   event.preventDefault()
   const result = await api.saveProfile(byId('nickname').value.trim(),byId('birthday').value.trim())
   byId('profile-status').textContent = result.warning || '已保存'
-  if (!result.warning) byId('nickname').value = result.name
+  if (!result.warning) {
+    editingProfile = false
+    byId('nickname').value = result.name
+  }
 }
 initialPanel.then(({ appearance: settings }) => {
   const mirrors = document.querySelectorAll('[data-mirror]')
