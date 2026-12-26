@@ -36,6 +36,7 @@
 | `npm run test:electron -- --drag` | 拖动和吸附 |
 | `npm run test:electron -- --upgrade --capture` | 行走、面板、额度、回复短播及静态截图 |
 | `npm run test:electron -- --companion` | 本地台词、专注静默、生日和打断 |
+| `npm run test:electron -- --terminal --shop --capture --record` | 采购、背包、收支、两种装饰效果和收礼打断。另测 `--terminal --shop --canvas` 与打包后的 `--first-run --asar --terminal --shop` |
 | `npm run test:electron -- --terminal --level --capture --record` | 采购部终端、信赖升级与收藏。打包后另测 `--first-run --asar --terminal` |
 | `npm run test:electron -- --timers --capture` | 提醒、番茄钟、通知回退和截图 |
 | `npm run test:electron -- --codex` | 需要本机 Codex CLI，临时配置与模拟模型，不替代真实 Desktop 投递验证 |
