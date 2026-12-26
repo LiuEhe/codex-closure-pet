@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PoseOffsets } from '../build/pet/animation/pose.js'
+import { PoseOffsets, smirk } from '../build/pet/animation/pose.js'
 import { planWalk, walkPose } from '../build/pet/animation/walk.js'
 
 test('overlapping effects restore each bone once, including after cancellation', () => {
@@ -42,4 +42,20 @@ test('walk holds the planted foot at a fixed world position and lands on the tar
     assert.equal(offsets.size,6)
     for (const values of offsets.values()) assert.ok(values.every(v => Math.abs(v)<1e-9))
   }
+})
+
+test('price prank squints relative to blink keys and restores the full pose on interruption',()=>{
+  const bones={HM_L_Eyeroot:{x:1,y:2,rotation:3,scaleX:1,scaleY:0.6},
+    HM_Mouth:{x:0,y:6,rotation:0,scaleX:1,scaleY:0.9}}
+  const original=structuredClone(bones)
+  const pose=new PoseOffsets({findBone:name=>bones[name]})
+  for (let i=1;i<150;i++) {
+    smirk(pose,i/10,15-i/10)
+    assert.ok(bones.HM_L_Eyeroot.scaleY<0.6)
+    assert.ok(bones.HM_Mouth.rotation>0 && bones.HM_Mouth.scaleX>1)
+    pose.restore()
+    assert.deepEqual(bones,original)
+  }
+  smirk(pose,15,0)
+  assert.deepEqual(bones,original)
 })

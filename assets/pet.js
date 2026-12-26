@@ -428,7 +428,10 @@
     }
     pet.state.apply(pet.skeleton)
     stepPose(dt)
-    if (quietIdle()) {
+    if (prankUntil && (!quietIdle() || drag || (timerView?.running && timerView.phase === 'focus'))) stopPrank()
+    if (prankUntil) {
+      grin(pose, (performance.now()-prankStarted)/1000, (prankUntil-Date.now())/1000)
+    } else if (quietIdle()) {
       if (settings.gaze && (pointer || gaze.x || gaze.y || gaze.tilt)) {
         gaze.apply(dt, pose, face, pointer && !drag && pet.pos ? modelPoint(pointer) : null)
       }
@@ -525,7 +528,7 @@
     scheduleIdle()
   }
   function blocked() {
-    return document.hidden || panelOpen || drag || nearPet() || tasks.count || latestView.activity !== 'IDLE' ||
+    return prankUntil || document.hidden || panelOpen || drag || nearPet() || tasks.count || latestView.activity !== 'IDLE' ||
       deferredFeedback || (layers.overlay && !pet.segment?.autonomous)
   }
   async function wander() {
@@ -597,6 +600,29 @@
   }
   var nextChat = 0
   var profile
+  var prankUntil = 0, grin, prankStarted
+  function stopPrank() {
+    prankUntil = 0
+    if (bubbleShown && bubbleOwner === 'chat') hideBubble()
+  }
+  function pricePrank(until) {
+    if (!until) {
+      if (!prankUntil) return
+      stopPrank()
+      if (quietIdle() && !drag && !(timerView?.running && timerView.phase === 'focus')) {
+        showBubble('骗你的啦', 3600, 'chat')
+        playOverlay('Happy')
+        noticeAnimation = true
+      }
+      return
+    }
+    cancelMotion()
+    if (!quietIdle() || drag || until <= Date.now()) return
+    resetReaction()
+    prankStarted = performance.now()
+    prankUntil = until
+    showBubble('嘿嘿，全部涨价 30%！', until - Date.now(), 'chat')
+  }
   function say(scene) {
     var line = dialogue.choose(scene)
     return {id:line.id, text:line.text.replace(/^博士(?=[，！？、的])/, function () { return profile.name })}
@@ -770,6 +796,7 @@
   document.addEventListener('visibilitychange', function () {
     if (phase !== 'running') return
     if (document.hidden) {
+      if (prankUntil) stopPrank()
       resetReaction()
       cancelMotion()
       cancelDrag()
@@ -1297,7 +1324,7 @@
     try {
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
       var PoseOffsets, Gaze, Particles
-      ;[dialogue, gestures, walk, { PoseOffsets }, { Gaze }, zones, { Particles }] = await Promise.all([
+      ;[dialogue, gestures, walk, { PoseOffsets, smirk: grin }, { Gaze }, zones, { Particles }] = await Promise.all([
         import('/dialogue.js'), import('/interaction/pointer.js'), import('/animation/walk.js'),
         import('/animation/pose.js'), import('/animation/gaze.js'), import('/animation/touch.js'), import('/effects/particles.js')])
       gaze = new Gaze()
@@ -1339,6 +1366,11 @@
         if (changed && bubbleShown) refreshBubble()
       })
       api.onShop(function (event) {
+        if (typeof event.prankUntil === 'number') {
+          if (phase === 'running') pricePrank(event.prankUntil)
+          return
+        }
+        if (prankUntil) return
         if (phase !== 'running' || !quietIdle() || drag || (timerView?.running && timerView.phase === 'focus')) return
         if (event.gift) {
           celebrating = true
@@ -1352,7 +1384,7 @@
         showBubble(event.text + (event.level ? ' 信赖升级 · ' + event.level : ''), 3600, 'chat')
       })
       api.onLevel(function (title) {
-        if (phase !== 'running' || !quietIdle() || drag || bubbleShown ||
+        if (prankUntil || phase !== 'running' || !quietIdle() || drag || bubbleShown ||
             (timerView?.running && timerView.phase === 'focus')) return
         celebrating = true
         playOverlay('Happy')
@@ -1471,6 +1503,7 @@
         get walking() { return !!motion },
         zoneAt,
         get gaze() { return [gaze.x, gaze.y, gaze.tilt] },
+        get grinning() { return !!prankUntil },
         get stroking() { return !!drag?.stroke },
         get particles() { return particles.count },
         get flipped() { return pet.flipped },
