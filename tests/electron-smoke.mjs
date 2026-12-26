@@ -46,12 +46,17 @@ if (checkUpdates) {
   const { prepareUpdates } = await import('./updates-smoke.mjs')
   runUpdates = await prepareUpdates(appRoot)
 }
-if (process.argv.includes('--timers') || checkUpdates) {
+const checkTerminal = process.argv.includes('--terminal')
+if (process.argv.includes('--timers') || checkUpdates || checkTerminal) {
   const setMenu = Tray.prototype.setContextMenu
   Tray.prototype.setContextMenu = function (menu) {
     trayMenu = menu
     return setMenu.call(this, menu)
   }
+}
+if (checkTerminal) {
+  const { seed } = await import('./terminal-smoke.mjs')
+  seed(scratch)
 }
 await import(pathToFileURL(join(appRoot, 'build', 'main', 'index.js')).href)
 process.once('uncaughtException', (error) => {
@@ -112,6 +117,9 @@ async function smoke() {
     for (const file of ['build/pet/animation/pose.js','build/pet/animation/walk.js','build/pet/interaction/pointer.js',
       'build/pet/animation/gaze.js','build/pet/animation/touch.js','build/pet/effects/particles.js',
       'build/companion/profile.js','build/storage/store.js','build/preload/index.cjs','build/preload/panel.cjs',
+      'build/pet/dialogue-catalog.js','build/main/terminal-window.js','build/preload/terminal.cjs',
+      'build/companion/achievements.js','build/companion/progress.js','build/companion/trust.js','build/companion/rewards.js',
+      'src/renderer/terminal/index.html','src/renderer/terminal/app.js','src/renderer/terminal/styles.css','icon.png',
       'build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js',
       'src/renderer/panel.html','build/updates/service.js','build/updates/mac.js','build/updates/windows.js']) {
       assert.deepEqual(await readFile(join(appRoot,file)),await readFile(join(root,file)),file)
@@ -174,6 +182,13 @@ async function smoke() {
       (await import('./baseline.mjs')).baseline
     await run({ win, js, signal, until, inspect, root, scratch })
     await writeFile(join(scratch, 'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
+    win.close()
+    return
+  }
+  if (checkTerminal) {
+    const { terminalSmoke } = await import('./terminal-smoke.mjs')
+    await terminalSmoke({win,js,until,root,click,signal,menu:()=>trayMenu})
+    await writeFile(join(scratch,'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
     win.close()
     return
   }
