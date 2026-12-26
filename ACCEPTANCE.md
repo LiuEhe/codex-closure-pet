@@ -16,7 +16,7 @@
 | 本地陪伴与提醒优先级 | `npm run test:electron -- --companion` | 模拟跨时段、专注静默、工作中跳过、生日问候和额度打断 |
 | 采购部终端与成长 | `npm run test:electron -- --terminal --level --capture --record` | 临时历史、双入口、重复开关、小窗口、资料同步、收藏、气泡可见性和升级反馈。查看 `build/terminal-*.png` 和 `build/terminal-level.webm` |
 | 采购与收礼 | `npm run test:electron -- --terminal --shop --capture --record`，再单独测 `--terminal --shop --canvas` | 查看 `build/terminal-shop.png`、`terminal-bag.png`、`terminal-wallet.png`、`terminal-partial.png`、`shop-*.png` 和 `shop-gifts.webm`。检查特惠、重复点击、装备、赠礼上限与审批打断 |
-| 大涨价彩蛋 | `npm run test:electron -- --terminal --shop --prank --capture --record`，另测 `--terminal --prank --canvas` | 真实等待 15 秒，检查九件标价、拒绝扣款、重开倒计时、原价恢复、玩笑回应与审批接管。复核 `build/terminal-prank.png`、`build/prank-*.png` 和 `build/prank.webm` |
+| 大涨价彩蛋 | `npm run test:electron -- --terminal --shop --prank --capture --record`，另测 `--terminal --prank --canvas` | 真实等待 15 秒，检查原版闭眼微笑、待机复位、九件标价、拒绝扣款、重开倒计时、原价恢复、玩笑回应与审批接管。复核 `build/terminal-prank.png`、`build/prank-smile.png`、`build/prank-late.png`、`build/prank-reveal.png`、`build/prank-interrupt.png` 和 `build/prank.webm` |
 | 打包后的采购部终端 | `npm run test:electron -- --first-run --asar --terminal` | 核对归档、图标、桌宠和终端隔离，确认原五页可操作。另测 `--first-run --asar --terminal --shop` 验证新增三页与收礼 |
 | 视线、摸头与资料 | `npm run test:electron -- --touch --capture --record`，再追加 `--canvas` 单独复测 | 真实面板缩放、镜像、长按、粒子、失去捕获、审批接管和生日校验，查看 `build/touch-*.png` 和 `build/touch-*.webm` |
 | 窗口、拖拽、吸附、坐标换算 | `npm run test:electron -- --drag` | 拖动过程、松开吸附，另做真机穿透和跨屏检查 |
