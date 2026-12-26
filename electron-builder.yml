@@ -11,6 +11,8 @@ files:
   - "!build/*.png"
   - src/renderer/**
   - assets/pet.js
+  - icon.png
+  - "!build/*.webm"
   - assets.sha256
   - LICENSE
   - NOTICE.md

@@ -12,7 +12,7 @@ protocol.registerSchemesAsPrivileged([{
 export const settingsPage = 'pet://app/panel.html'
 
 const mime: Record<string, string> = {
-  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8',
+  css:'text/css; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8',
   json: 'application/json', atlas: 'text/plain; charset=utf-8',
   png: 'image/png', ogg: 'audio/ogg', woff2: 'font/woff2',
 }
@@ -27,6 +27,9 @@ export function registerResources(materialRoot: string) {
     }
     let file: string
     if (url.pathname === '/index.html') file = join(root, 'src', 'renderer', 'index.html')
+    else if (['/terminal/index.html','/terminal/app.js','/terminal/styles.css'].includes(url.pathname)) {
+      file=join(root,'src','renderer',url.pathname.slice(1))
+    } else if (url.pathname==='/terminal/icon.png') file=join(root,'icon.png')
     else if (url.pathname === '/panel.html' || url.pathname === '/panel.js' || url.pathname === '/timers.js') file = join(root, 'src', 'renderer', url.pathname.slice(1))
     else if (['/dialogue.js', '/dialogue-catalog.js', '/animation/pose.js', '/animation/walk.js', '/interaction/pointer.js',
       '/animation/gaze.js', '/animation/touch.js', '/effects/particles.js'].includes(url.pathname)) {

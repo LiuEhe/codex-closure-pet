@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>采购部终端</title>
+<link rel="stylesheet" href="styles.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<aside>
+  <div class="brand"><span data-icon="box"></span><div>采购部终端<small>SUPPLY DEPT.</small></div></div>
+  <nav aria-label="采购部">
+    <button data-page="home"><span data-icon="grid"></span>总览</button>
+    <button data-page="archive"><span data-icon="folder"></span>陪伴档案</button>
+    <button data-page="badges"><span data-icon="award"></span>成就 <b id="unread" hidden></b></button>
+    <button data-page="lines"><span data-icon="book"></span>台词图鉴</button>
+    <button data-page="settings"><span data-icon="settings"></span>资料设置</button>
+  </nav>
+  <div class="local"><span data-icon="drive"></span>本机存档</div>
+</aside>
+<main>
+  <header>
+    <h1 id="title">总览</h1>
+    <button class="user" data-page="settings"><span data-icon="user"></span><b id="name"></b><span data-icon="arrow"></span></button>
+  </header>
+  <div id="warning" role="alert" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="content" tabindex="-1">正在读取本机档案…</div>
+</main>
+<dialog id="detail" aria-labelledby="line-title">
+  <form method="dialog"><button aria-label="关闭" autofocus>×</button></form>
+  <h2 id="line-title"></h2>
+  <blockquote></blockquote>
+  <small></small>
+</dialog>
+</body>
+</html>
