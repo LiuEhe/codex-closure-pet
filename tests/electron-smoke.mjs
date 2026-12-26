@@ -109,7 +109,10 @@ async function smoke() {
       const base = file.includes('/') ? packagedResources : appRoot
       assert.deepEqual(await readFile(join(base, file)), await readFile(join(root, file)), file)
     }
-    for (const file of ['build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js',
+    for (const file of ['build/pet/animation/pose.js','build/pet/animation/walk.js','build/pet/interaction/pointer.js',
+      'build/pet/animation/gaze.js','build/pet/animation/touch.js','build/pet/effects/particles.js',
+      'build/companion/profile.js','build/storage/store.js','build/preload/index.cjs','build/preload/panel.cjs',
+      'build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js',
       'src/renderer/panel.html','build/updates/service.js','build/updates/mac.js','build/updates/windows.js']) {
       assert.deepEqual(await readFile(join(appRoot,file)),await readFile(join(root,file)),file)
     }
@@ -166,6 +169,14 @@ async function smoke() {
     })
     assert.equal(result.status, 204)
   }
+  if (process.argv.includes('--baseline') || process.argv.includes('--touch')) {
+    const run = process.argv.includes('--touch') ? (await import('./touch-smoke.mjs')).touchSmoke :
+      (await import('./baseline.mjs')).baseline
+    await run({ win, js, signal, until, inspect, root, scratch })
+    await writeFile(join(scratch, 'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
+    win.close()
+    return
+  }
   if (runUpdates) {
     await runUpdates({win, until, root, scratch, menu: () => trayMenu})
     await writeFile(join(scratch,'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
@@ -216,8 +227,13 @@ async function smoke() {
       await until(async () => (await inspect()).activity==='IDLE','work ended')
       await pause(200)
       assert.ok(await quiet(), 'no backlog after work')
-      await jump()
       const bubble = async () => (await js('document.getElementById("closure-pet-bubble")?.textContent || ""')).replaceAll('\n','')
+      win.webContents.send('pet:profile',{name:'测试员',birthday:'12-10',greeted:''})
+      await jump()
+      await until(async () => (await bubble()).includes('测试员，生日快乐'),'personal birthday greeting')
+      await until(quiet,'birthday greeting ends')
+      win.webContents.send('pet:profile',{name:'博士',birthday:'12-10',greeted:'2026-12-10'})
+      await jump()
       await until(async () => lines.birthday.includes(await bubble()),'local birthday greeting')
       const {quotaNotices} = await import('../build/codex/quota.js')
       win.webContents.send('pet:alert',quotaNotices({updatedAt:Date.now(),windows:[{duration:300,remaining:0}]},{}))
