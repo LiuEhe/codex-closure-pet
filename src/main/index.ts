@@ -73,7 +73,8 @@ async function start() {
   const profile = createProfile(directory, log)
   let connected=false
   const terminal=createTerminal(profile, icon, ()=>timing, ()=>connected,
-    ()=>snapshot.activity!=='IDLE' || !!snapshot.feedback || !!codexMenu.tasks.summary().count, log)
+    ()=>snapshot.activity!=='IDLE' || !!snapshot.feedback || !!codexMenu.tasks.summary().count, log,
+    prankUntil=>desktop.send('pet:shop',{prankUntil}))
   const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon, profile, terminal.open,
     () => void codexMenu.refresh(), () => codexMenu.tasks.summary())
   const { win, send } = desktop

@@ -1,15 +1,32 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { fileURLToPath } from 'node:url'
+import { isRecord } from './settings.js'
 import type { Companion } from '../companion/profile.js'
 import type { TimerView } from './reminders.js'
 
 const url = 'pet://app/terminal/index.html'
 
 export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>TimerView,
-    connected:()=>boolean, busy:()=>boolean, log:(message:string)=>void) {
+    connected:()=>boolean, busy:()=>boolean, log:(message:string)=>void,
+    notifyPrank:(until:number)=>void) {
   let current:BrowserWindow | undefined
   let revision=0
   let lastMinute=''
+  // Window changes and profile updates must not restart the countdown.
+  let prankUntil=0
+  let deadline:NodeJS.Timeout | undefined
+  function startPrank() {
+    if (prankUntil) return ''
+    if (busy() || (timer().running && timer().phase==='focus')) return '等可露希尔忙完再试吧'
+    prankUntil=Date.now()+15_000
+    notifyPrank(prankUntil)
+    deadline=setTimeout(()=>{
+      prankUntil=0
+      notifyPrank(0)
+      refresh()
+    },15_000)
+    return ''
+  }
   const today=()=>{
     const {elapsed,count}=timer().today
     return {minutes:Math.floor(elapsed/60000),count}
@@ -20,7 +37,7 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
       state.rewards=state.rewards.filter(row=>row.key!=='codex')
       state.shop.income=state.shop.income.filter(row=>row.key!=='codex')
     }
-    return {...state,today:today(),busy:busy(),revision:++revision}
+    return {...state,prankUntil,today:today(),busy:busy(),revision:++revision}
   }
   function refresh() {
     if (!current || current.isDestroyed() || current.webContents.isLoading()) return
@@ -66,7 +83,10 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
     })
     ipcMain.handle('terminal:command',(event,input)=>{
       check(event)
-      const error=profile.command(input)
+      let error:string
+      if (isRecord(input) && input.action==='prank' && Object.keys(input).length===1) error=startPrank()
+      else if (prankUntil && isRecord(input) && input.action==='buy') error='大涨价期间暂停采购'
+      else error=profile.command(input)
       return {error,state:snapshot()}
     })
     const unsubscribe=profile.subscribe(refresh)
@@ -88,5 +108,5 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
       if (!win.isDestroyed()) win.close()
     })
   }
-  return {open,refresh,clockChanged,close:()=>current?.close()}
+  return {open,refresh,clockChanged,close:()=>{clearTimeout(deadline);current?.close()}}
 }

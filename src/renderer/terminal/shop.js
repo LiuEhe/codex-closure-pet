@@ -7,25 +7,28 @@ const types={effect:'互动特效',bubble:'日常气泡',badge:'档案徽章'}
 const typeOf=item=>types[item.slot] || '礼物'
 let filter='全部', limit=20, pending=false
 
-function product(item,bag) {
+function product(item,bag,prank) {
+  // The prank is display-only. Keep the real cost and quote untouched.
+  const price=prank?Math.round(item.cost*130/100):item.cost
+  const previous=prank?item.cost:item.price
   const tag=bag?(item.equipped?'已装备':item.slot?'永久':'× '+item.count):
-    item.percent===90?'今日 9 折':item.percent===95?'熟客 9.5 折':''
-  const owned=!bag && item.slot && item.count
-  return `<button class="goods ${!bag && item.percent===90?'deal':''}" data-item="${item.id}">
+    prank?'↑ 30%':item.percent===90?'今日 9 折':item.percent===95?'熟客 9.5 折':''
+  const owned=!prank && !bag && item.slot && item.count
+  return `<button class="goods ${!bag && item.percent===90?'deal':''}" data-item="${item.id}" ${prank?'disabled':''}>
     <span class="display">${artwork(item.id)}${tag?'<b>'+tag+'</b>':''}</span>
     <span class="caption"><b>${item.title}</b><small>${item.trust?'信赖 +'+item.trust:typeOf(item)}</small></span>
     <span class="price">${bag?(item.slot?(item.equipped?'恢复默认':'装备'):'赠礼')+' ›':owned?'已拥有':
-      coin+money(item.cost)+(item.percent<100?'<s>'+money(item.price)+'</s>':'')}</span></button>`
+      coin+money(price)+(price!==previous?'<s>'+money(previous)+'</s>':'')}</span></button>`
 }
 
-export function market(shop,bag=false) {
+export function market(shop,bag=false,prank=false) {
   const items=shop.items.filter(i=>!bag||i.count)
   const rows=items.filter(i=>filter==='全部'||(filter==='礼物'?!i.slot:!!i.slot))
   if(!bag) rows.sort((a,b)=>a.percent-b.percent)
   return `<div class="heading">
     <div class="filters">${['全部','礼物','装饰'].map(f=>`<button data-filter="${f}" aria-pressed="${filter===f}">${f}</button>`).join('')}</div>
-    <small>${bag?'今日赠礼还可获得 '+shop.remaining+' / '+shop.giftCap+' 信赖':'每日 3 件特惠 · 本地零点更新'}</small></div>
-    ${rows.length?'<div class="shelf">'+rows.map(i=>product(i,bag)).join('')+'</div>':
+    ${prank?'<strong class="prank-title">可露希尔大涨价！ <time id="prank-time"></time></strong>':`<small>${bag?'今日赠礼还可获得 '+shop.remaining+' / '+shop.giftCap+' 信赖':'每日 3 件特惠 · 本地零点更新'}</small>`}</div>
+    ${rows.length?'<div class="shelf'+(prank?' prank':'')+'">'+rows.map(i=>product(i,bag,prank)).join('')+'</div>':
     '<section class="panel empty"><p>这里还没有物品</p><button class="primary" data-page="shop">去采购中心</button></section>'}`
 }
 

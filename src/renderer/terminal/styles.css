@@ -207,3 +207,9 @@ blockquote{margin:28px 0;font-size:19px;line-height:1.9}
  h1{font-size:18px;white-space:nowrap}
  .entry{grid-template-columns:1fr 1.35fr .7fr .7fr}
 }
+
+.prank-title,.prank .price{color:#ff916d}
+#prank-time{display:inline-block;min-width:54px;padding:3px 7px;text-align:center;color:#fff0de;background:#783825;border-radius:5px}
+.prank .goods{opacity:1;background:#302328;border-color:#884b41}
+.prank .display{background-color:#4a2727;background-image:radial-gradient(#ffc38830 1px,transparent 1px),radial-gradient(ellipse,#c6544099,transparent 75%)}
+.prank .display b{background:#ff916d;color:#381708}

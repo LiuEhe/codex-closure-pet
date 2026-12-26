@@ -35,7 +35,19 @@ const date = at => new Date(at).toLocaleDateString('zh-CN')
 const unlocked = rows => rows.filter(item=>item.at).sort((a,b)=>b.at-a.at)
 let state
 let page='home', category='全部', scene='', mode='all', query='', offset=0
-let toastTimer
+let toastTimer, countdown
+let shopClicks=[]
+function showCountdown() {
+  clearInterval(countdown)
+  const clock=$('#prank-time')
+  if(!clock) return
+  function tick() {
+    const seconds=Math.max(0,Math.ceil((state.prankUntil-Date.now())/1000))
+    clock.textContent=seconds+' 秒'
+  }
+  tick()
+  countdown=setInterval(tick,250)
+}
 let editingProfile=false
 const size=16
 function status(text) {
@@ -151,7 +163,8 @@ function render() {
     if (btn.dataset.page===page) btn.setAttribute('aria-current','page')
     else btn.removeAttribute('aria-current')
   }
-  content.innerHTML=({home,archive,badges:badgePage,lines:linePage,settings,shop:()=>market(state.shop),bag:()=>market(state.shop,true),wallet:()=>wallet(state.shop,escapeText)})[page]()
+  content.innerHTML=({home,archive,badges:badgePage,lines:linePage,settings,shop:()=>market(state.shop,false,state.prankUntil),bag:()=>market(state.shop,true),wallet:()=>wallet(state.shop,escapeText)})[page]()
+  showCountdown()
   if(page==='settings') {
     $('#nickname').value=state.profile.name
     $('#birthday').value=state.profile.birthday
@@ -179,6 +192,7 @@ function update(next) {
   if(state && next.revision<=state.revision) return
   const fresh=state && next.unread.filter(id=>!state.unread.includes(id))
   const editing=page==='settings' && (editingProfile || $('#profile')?.matches(':focus-within'))
+  const revealed=state?.prankUntil && !next.prankUntil
   state=next
   state.rewards.push({title:'赠送礼物',amount:1,cap:state.shop.giftCap,earned:state.shop.giftCap-state.shop.remaining})
   $('#balance').textContent=state.shop.balance.toLocaleString('zh-CN')
@@ -194,19 +208,30 @@ function update(next) {
   $('#unread').hidden=!state.unread.length
   $('#unread').textContent=state.unread.length
   if(!editing) render()
-  if(fresh?.length && !state.busy) status('新解锁 '+fresh.length+' 项成就')
+  if(revealed) status('骗你的啦')
+  else if(fresh?.length && !state.busy) status('新解锁 '+fresh.length+' 项成就')
 }
 mountShop({getState:()=>state,page:()=>page,render,update,status})
 document.addEventListener('click',async e=>{
   const btn=e.target.closest('button')
   if(!btn||!state) return
   const d=btn.dataset
+  if(d.page!=='shop') shopClicks=[]
   if(d.page) {
     editingProfile=false
     $('#toast').hidden=true
     page=d.page
     render()
     $('main').scrollTop=0
+    if(page==='shop' && !state.prankUntil) {
+      const now=performance.now()
+      shopClicks=shopClicks.filter(time=>now-time<2000)
+      shopClicks.push(now)
+      if(shopClicks.length===3) {
+        shopClicks=[]
+        await command({action:'prank'})
+      }
+    }
     if(page==='badges' && state.unread.length) await command({action:'read'})
   } else if(d.group) { category=d.group; render() }
   else if(d.mode) { mode=d.mode; offset=0; render() }
