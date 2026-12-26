@@ -1,5 +1,5 @@
 import { isRecord } from '../main/settings.js'
-import { say } from '../pet/dialogue.js'
+import { choose } from '../pet/dialogue.js'
 import { integer, minute } from './schedule.js'
 
 export type Phase = 'idle' | 'focus' | 'short' | 'long'
@@ -19,6 +19,7 @@ export interface PomodoroState {
   today: { day: number; count: number; elapsed: number }
 }
 export interface Notice {
+  lineId?: string
   title: string
   text: string
   happy: boolean
@@ -78,7 +79,7 @@ export class Pomodoro {
     this.deadline = duration ? now + duration : null
   }
 
-  tick(now: number): Notice | undefined {
+  tick(now: number, completed?: (at:number)=>void): Notice | undefined {
     const s = this.state
     if (s.today.day !== midnight(now)) s.today = newDay(now)
     if (this.deadline === null) return
@@ -93,12 +94,15 @@ export class Pomodoro {
       const rounds = ++s.cycle
       const long = rounds >= s.preferences.rounds
       if (long) s.cycle = 0
+      completed?.(this.deadline)
+      const line = choose(long ? 'longBreak' : 'shortBreak')
       this.begin(long ? 'long' : 'short', now)
       return { title: long ? '长休开始' : '专注完成', happy: true,
-        text: long ? '已完成' + rounds + '轮！' + say('longBreak') : say('shortBreak') }
+        lineId:line.id, text: long ? '已完成' + rounds + '轮！' + line.text : line.text }
     }
     this.begin('idle', now)
-    return { title: '休息结束', happy: false, text: say('breakEnd') }
+    const line = choose('breakEnd')
+    return { title: '休息结束', happy: false, text: line.text, lineId:line.id }
   }
 
   // The caller settles due transitions before processing a command.

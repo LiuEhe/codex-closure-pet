@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isRecord, writeJson } from '../main/settings.js'
-import { say } from '../pet/dialogue.js'
+import { choose } from '../pet/dialogue.js'
 import { Pomodoro, type Notice } from './pomodoro.js'
 import { defaultWater, dueReminders, nextWater, parseReminder, parseWater, type Reminder } from './schedule.js'
 
@@ -22,18 +22,27 @@ export class ReminderService {
   private queue: Delivery[] = []
   private nextDelivery = 0
   private lastSave = 0
+  private completions: {id:string; at:number}[] = []
+  private retryAt = 0
   private suspended = false
   private offset: number
   private warning = ''
   revision = 0
 
-  constructor(private file: string, now: number, private log: (message: string) => void) {
+  constructor(private file: string, now: number, private log: (message: string) => void,
+      private credit?: (event:{kind:'focus.completed'; id:string; at:number})=>boolean) {
     let saved: unknown
     try { saved = JSON.parse(readFileSync(file, 'utf8')) }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log('读取提醒文件失败')
     }
     if (isRecord(saved)) {
+      if (Array.isArray(saved.completions)) {
+        for (const item of saved.completions) {
+          if (isRecord(item) && typeof item.id==='string' && /^[\da-f-]{36}$/.test(item.id) &&
+              typeof item.at==='number' && Number.isSafeInteger(item.at)) this.completions.push({id:item.id,at:item.at})
+        }
+      }
       if (Array.isArray(saved.items)) for (const item of saved.items) {
         try { this.items.push(parseReminder(item, now, true)) } catch { log('忽略无效提醒') }
       }
@@ -51,13 +60,18 @@ export class ReminderService {
     this.revision++
     try {
       writeJson(this.file, { items: this.items, water: this.water, pomodoro: this.pomodoro.state,
-        unread: this.unread, queue: this.queue })
+        unread: this.unread, queue: this.queue, completions:this.completions })
       this.lastSave = now
       this.warning = ''
+      this.retryAt = now+5000
     } catch {
+      this.retryAt = now+5000
       this.warning = '保存失败，退出后可能丢失更改'
       this.log(this.warning)
+      return
     }
+    // The completed phase and its receipt are durable before the consumer runs.
+    if (this.credit) this.completions=this.completions.filter(item=>!this.credit!({kind:'focus.completed',...item}))
   }
 
   snapshot() {
@@ -80,15 +94,18 @@ export class ReminderService {
       }
     }
     const day = this.pomodoro.state.today.day
-    const phase = this.pomodoro.tick(now)
+    const phase = this.pomodoro.tick(now,at=>{
+      if (this.credit) this.completions.push({id:randomUUID(),at})
+    })
     const notices: Notice[] = dueReminders(this.items, now).map(text => ({ text, title: '定时提醒', happy: false }))
     if (phase) notices.push(phase)
     if (this.waterAt !== null && this.waterAt <= now) {
       this.waterAt = nextWater(this.water, now)
-      notices.push({ title: '喝水提醒', text: say('water'), happy: false })
+      const line = choose('water')
+      notices.push({ title: '喝水提醒', text: line.text, lineId:line.id, happy: false })
     }
     for (const notice of notices) this.queue.push({ ...notice, id: randomUUID(), at: now })
-    if (zoneChanged || notices.length || day !== this.pomodoro.state.today.day ||
+    if ((this.completions.length && now>=this.retryAt) || zoneChanged || notices.length || day !== this.pomodoro.state.today.day ||
         (this.pomodoro.running && now - this.lastSave >= 30000)) this.save(now)
   }
 

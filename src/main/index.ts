@@ -110,7 +110,7 @@ async function start() {
       recovery = alerts.find(item => item.recovery)
       if (settings.appearance.quotaAlerts && settings.appearance.bubble) send('pet:alert', alerts)
       if (before !== JSON.stringify(history)) save()
-    }, log)
+    }, log, profile)
   const stateTimer = setInterval(publish, 60)
   let tasksRevision = -1
   function syncTasks() {
@@ -197,7 +197,7 @@ async function start() {
     if (item) item.label = label
     tray.setToolTip(next.phase === 'idle' ? 'Codex Closure Pet' : '可露希尔 · ' + label)
   }
-  const reminders = startReminders(directory, desktop, settings, updateTimer, log)
+  const reminders = startReminders(directory, desktop, settings, updateTimer, log, profile)
   desktop.attachReminders(reminders)
   function refreshMenu() {
     const active = timing.phase !== 'idle'

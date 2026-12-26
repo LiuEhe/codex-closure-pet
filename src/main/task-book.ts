@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import type { Event } from '../bridge/events.js'
 import type { Activity } from '../pet/types.js'
 import type { TaskInfo } from '../codex/integration.js'
 import { isRecord, writeJson } from './settings.js'
 
+type Receipt = {kind:'codex.completed'; id:string; at:number}
 interface RecordData {
+  eligible?: boolean
+  creditAt?: number
   session: string
   turn: string
   number: number
@@ -37,7 +41,8 @@ function parse(value: unknown): RecordData | undefined {
   if (!isRecord(value) || !validId(value.session) || !validId(value.turn) ||
       !Number.isSafeInteger(value.number) || time(value.observed) === undefined) return
   const { session, turn, outcome } = value
-  return { session, turn, number: Number(value.number), observed: Number(value.observed),
+  return { session, turn, eligible:value.eligible===true, creditAt:time(value.creditAt),
+    number: Number(value.number), observed: Number(value.observed),
     thread: validId(value.thread) ? value.thread : undefined,
     title: typeof value.title === 'string' ? value.title.slice(0,256) : undefined,
     started: time(value.started), stopped: time(value.stopped), ended: time(value.ended), duration: time(value.duration),
@@ -57,15 +62,21 @@ export class TaskBook {
   private verified = false
   private today: number
   private lastSave = 0
+  private receipts: Receipt[] = []
   revision = 0
 
   constructor(private file: string, private lookup: Lookup, private result: (event: Event, stopped: boolean) => void,
-      private log: (message: string) => void, now = Date.now()) {
+      private log: (message: string) => void, now = Date.now(),
+      private credit?: (receipt:Receipt)=>boolean) {
     this.today = day(now)
     try {
       const saved: unknown = JSON.parse(readFileSync(file,'utf8'))
       if (!isRecord(saved) || !Array.isArray(saved.rows)) return
       this.owner = typeof saved.owner === 'string' ? saved.owner : undefined
+      if (Array.isArray(saved.receipts)) for (const item of saved.receipts) {
+        if (isRecord(item) && typeof item.id==='string' && /^[a-f0-9]{64}$/.test(item.id) &&
+            time(item.at)!==undefined) this.receipts.push({kind:'codex.completed',id:item.id,at:Number(item.at)})
+      }
       for (const raw of saved.rows) {
         const data = parse(raw)
         if (!data || !this.keep(data)) { this.dirty = true; continue }
@@ -82,10 +93,11 @@ export class TaskBook {
   identify(owner: string) {
     if (this.verified && owner === this.owner) return
     this.verified = true
-    if (owner === this.owner) { this.revision++; return }
+    if (owner === this.owner) { this.changed(); this.flush(); return }
     if (this.owner) {
       for (const task of this.tasks.values()) task.check?.abort()
       this.tasks.clear()
+      this.receipts=[]
       this.serial = 0
     }
     this.owner = owner
@@ -101,11 +113,22 @@ export class TaskBook {
 
   private changed() { this.dirty = true; this.revision++ }
 
+  // Persist only opaque keys for verified successes with a known end time.
+  private enqueue(data:RecordData) {
+    if (!this.credit || !this.owner || !this.verified || !data.eligible ||
+        data.outcome!=='completed' || data.creditAt===undefined) return
+    const id=createHash('sha256').update(JSON.stringify([this.owner,data.session,data.turn])).digest('hex')
+    this.receipts.push({kind:'codex.completed',id,at:data.creditAt})
+    data.eligible=false
+    this.changed()
+  }
+
   private flush(now = Date.now()) {
     if (!this.dirty) return
     this.lastSave = now
     try {
-      writeJson(this.file, {owner:this.owner, rows:Array.from(this.tasks.values(), task => task.data)})
+      for (const {data} of this.tasks.values()) this.enqueue(data)
+      writeJson(this.file, {owner:this.owner, receipts:this.receipts, rows:Array.from(this.tasks.values(), task => task.data)})
       this.dirty = false
       if (this.warning) { this.warning = ''; this.revision++ }
     } catch {
@@ -114,7 +137,9 @@ export class TaskBook {
         this.log(this.warning)
         this.revision++
       }
+      return
     }
+    if (this.verified && this.credit) this.receipts=this.receipts.filter(event=>!this.credit!(event))
   }
 
   observe(event: Event, now = Date.now()) {
@@ -137,7 +162,7 @@ export class TaskBook {
     if (task && !final && (event.sentAt < task.touched ||
         (task.data.stopped !== undefined && (!start || event.sentAt <= task.data.stopped)))) return
     if (!task) {
-      task = {data: {session:event.session, turn:event.turn, number:++this.serial, observed:event.sentAt},
+      task = {data: {eligible:!!this.credit,session:event.session, turn:event.turn, number:++this.serial, observed:event.sentAt},
         due:now + 350, touched:event.sentAt, recovered:false, tries:0}
       this.tasks.set(key, task)
       this.changed()
@@ -158,6 +183,7 @@ export class TaskBook {
       if (final) {
         d.outcome = event.kind as RecordData['outcome']
         d.ended = event.sentAt
+        if (event.kind==='completed') d.creditAt=event.sentAt
       } else d.stopped = event.kind === 'stop' ? event.sentAt : undefined
       this.changed()
     }
@@ -199,6 +225,7 @@ export class TaskBook {
       due.sort((a,b) => Number(!!b.data.stopped) - Number(!!a.data.stopped) || a.due - b.due)
       for (const task of due.slice(0, 3 - this.running)) void this.check(task)
     }
+    if (this.verified && this.receipts.length && now-this.lastSave>=5000) this.dirty=true
     if (this.dirty && (!this.warning || now - this.lastSave >= 5000)) this.flush(now)
   }
 
@@ -221,6 +248,9 @@ export class TaskBook {
         const notify = !task.recovered && !d.outcome
         d.outcome ??= info.outcome
         d.duration = info.duration ?? d.duration
+        if (d.outcome==='completed' && info.outcome==='completed' && d.creditAt===undefined) {
+          d.creditAt=info.ended ?? (d.started!==undefined && d.duration!==undefined ? d.started+d.duration : undefined)
+        }
         d.ended = info.ended ?? (d.started !== undefined && d.duration !== undefined
           ? d.started + d.duration : d.ended ?? d.stopped)
         if (d.ended === undefined && !task.recovered) d.ended = Date.now()
@@ -230,6 +260,7 @@ export class TaskBook {
         task.status = 'running'
         task.tries = 0
       }
+      this.enqueue(d)
       if (!this.keep(d)) this.tasks.delete(keyOf(d))
       if (previous !== task.status) this.revision++
       if (before !== JSON.stringify(d)) { this.changed(); this.flush() }

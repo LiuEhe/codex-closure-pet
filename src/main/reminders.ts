@@ -1,3 +1,4 @@
+import type { Companion } from '../companion/profile.js'
 import { Notification, powerMonitor } from 'electron'
 import { join } from 'node:path'
 import type { Settings } from './settings.js'
@@ -7,8 +8,8 @@ import { ReminderService, type Delivery, type Destination } from '../reminders/s
 export type TimerView = ReturnType<ReminderService['pomodoro']['view']>
 
 export function startReminders(directory: string, desktop: ReturnType<typeof createPetWindow>, settings: Settings,
-    onTimer: (timer: TimerView) => void, log: (text: string) => void) {
-  const service = new ReminderService(join(directory, 'reminders.json'), Date.now(), log)
+    onTimer: (timer: TimerView) => void, log: (text: string) => void, profile:Companion) {
+  const service = new ReminderService(join(directory, 'reminders.json'), Date.now(), log, profile.record)
   let revision = -1
   let lastTime = ''
   let suspended = false
@@ -31,7 +32,12 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
     clearTimeout(timeout)
     sending = undefined
     native = undefined
-    if (via === 'system') desktop.send('pet:notice-sound', n.happy)
+    if (via === 'system') {
+      desktop.send('pet:notice-sound', n.happy)
+      if (n.lineId && n.title!=='定时提醒') {
+        profile.record({kind:'pet.dialogueShown',id:n.lineId,lineId:n.lineId,at:Date.now()})
+      }
+    }
     service.delivered(n.id, Date.now(), via)
     publish()
   }
