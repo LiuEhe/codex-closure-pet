@@ -1,4 +1,5 @@
 import { app, dialog, Menu, Tray, nativeImage, powerMonitor, shell } from 'electron'
+import { createProfile } from '../companion/profile.js'
 import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync } from 'node:fs'
 import { Updates } from '../updates/service.js'
 import { UpdateError } from '../updates/release.js'
@@ -68,9 +69,14 @@ async function start() {
   if (icon.isEmpty()) throw new Error('Cannot load the Closure Pet application icon')
 
   registerResources(materialRoot)
-  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon,
+  const profile = createProfile(directory, log)
+  const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon, profile,
     () => void codexMenu.refresh(), () => codexMenu.tasks.summary())
   const { win, send } = desktop
+  function checkDay() {
+    if (profile.visit(new Date())) desktop.panelSend('panel:profile',profile.view())
+  }
+  const dayTimer = setInterval(checkDay, 60_000)
   function publish() {
     const next = machine.view()
     if (next.activity === snapshot.activity && next.feedback?.sequence === snapshot.feedback?.sequence) return
@@ -118,6 +124,7 @@ async function start() {
   }
   const taskTimer = setInterval(syncTasks, 500)
   function resume() {
+    checkDay()
     updates.resume()
     codexMenu.tasks.retryPending()
     syncTasks()
@@ -285,6 +292,8 @@ async function start() {
     updates.close()
     clearInterval(stateTimer)
     clearInterval(taskTimer)
+    clearInterval(dayTimer)
+    profile.flush()
     powerMonitor.off('resume', resume)
     clearTimeout(demoTimer)
     clearTimeout(retry)

@@ -10,6 +10,9 @@ function listen<T>(channel: string, callback: (value: T) => void) {
 
 contextBridge.exposeInMainWorld('closurePet', {
   initialize: () => ipcRenderer.invoke('pet:initialize'),
+  onProfile: (callback: (value: unknown) => void) => listen('pet:profile', callback),
+  touched: (gesture: 'tap' | 'stroke') => ipcRenderer.send('pet:touched',gesture),
+  greeted: () => ipcRenderer.send('pet:greeted'),
   onAppearance: (callback: (settings: PetAppearance) => void) => listen('pet:appearance', callback),
   walk: () => ipcRenderer.invoke('pet:walk'),
   step: (id: number, progress: number) => ipcRenderer.send('pet:step', { id, progress }),
@@ -22,7 +25,7 @@ contextBridge.exposeInMainWorld('closurePet', {
   onAlert: (callback: (alerts: import('../codex/quota.js').QuotaNotice[]) => void) => listen('pet:alert', callback),
   onPanel: (callback: (open: boolean) => void) => listen('pet:panel', callback),
   hit: (value: boolean) => ipcRenderer.send('pet:hit', value),
-  drag: (phase: 'start' | 'move' | 'end' | 'cancel', anchor?: Point) => ipcRenderer.send('pet:drag', { phase, anchor }),
+  drag: (phase: 'start' | 'stroke' | 'move' | 'end' | 'cancel', anchor?: Point) => ipcRenderer.send('pet:drag', { phase, anchor }),
   openSettings: () => ipcRenderer.send('pet:open-settings'),
   fault: (kind: 'assets' | 'graphics') => ipcRenderer.send('pet:fault', kind),
   onView: (callback: (view: PetView) => void) => listen('pet:view', callback),

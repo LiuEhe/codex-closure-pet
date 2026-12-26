@@ -33,6 +33,24 @@ byId('done').onclick = () => api.close()
 
 
 const initialPanel = api.initialize()
+function showVisits(profile) {
+  byId('visit-count').textContent = profile.firstSeen
+    ? '初见 ' + profile.firstSeen + ' · ' + profile.days + ' 天 · 互动 ' + profile.touches + ' 次'
+    : '暂无记录'
+}
+api.onProfile(showVisits)
+initialPanel.then(({profile}) => {
+  showVisits(profile)
+  byId('nickname').value = profile.name
+  byId('birthday').value = profile.birthday
+  byId('profile-status').textContent = profile.warning
+})
+byId('profile').onsubmit = async event => {
+  event.preventDefault()
+  const result = await api.saveProfile(byId('nickname').value.trim(),byId('birthday').value.trim())
+  byId('profile-status').textContent = result.warning || '已保存'
+  if (!result.warning) byId('nickname').value = result.name
+}
 initialPanel.then(({ appearance: settings }) => {
   const mirrors = document.querySelectorAll('[data-mirror]')
   function highlight() {
@@ -44,7 +62,7 @@ initialPanel.then(({ appearance: settings }) => {
     api.save(settings)
   }
   highlight()
-  for (const key of ['walk', 'interact', 'sound', 'bubble', 'quotaAlerts']) {
+  for (const key of ['walk', 'interact', 'sound', 'bubble', 'quotaAlerts', 'gaze', 'stroke', 'particles']) {
     const btn = byId(key)
     function sync() {
       btn.setAttribute('aria-pressed', String(settings[key]))
@@ -53,14 +71,21 @@ initialPanel.then(({ appearance: settings }) => {
     btn.onclick = () => { settings[key] = !settings[key]; sync(); api.save(settings) }
     sync()
   }
-  for (const key of ['size', 'opacity', 'volume']) {
+  for (const key of ['activityRate', 'chatRate']) {
+    const input = byId(key)
+    input.value = String(settings[key])
+    input.onchange = () => { settings[key] = Number(input.value); api.save(settings) }
+  }
+  for (const key of ['size', 'opacity', 'volume', 'walkRadius']) {
     const input = byId(key)
     const value = input.nextElementSibling
-    input.value = Math.round(settings[key] * 100)
-    value.textContent = input.value + '%'
+    const factor = key === 'walkRadius' ? 1 : 100
+    const unit = key === 'walkRadius' ? 'px' : '%'
+    input.value = Math.round(settings[key] * factor)
+    value.textContent = input.value + unit
     input.oninput = () => {
-      value.textContent = input.value + '%'
-      settings[key] = Number(input.value) / 100
+      value.textContent = input.value + unit
+      settings[key] = Number(input.value) / factor
       api.save(settings)
     }
   }

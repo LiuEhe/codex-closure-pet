@@ -1,4 +1,6 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
+import { randomUUID } from 'node:crypto'
+import type { createProfile } from '../companion/profile.js'
 import type { IpcMainEvent, IpcMainInvokeEvent, NativeImage, Rectangle } from 'electron'
 import { fileURLToPath } from 'node:url'
 import { isRecord, parseAppearance, parsePoint, roundCoordinate } from './settings.js'
@@ -11,7 +13,7 @@ import type { UpdateControls } from './update-view.js'
 
 export function createPetWindow(settings: Settings, save: () => void, view: () => PetView,
     log: (message: string) => void, forceCanvas: boolean, icon: NativeImage,
-    refreshQuota: () => void, summary: () => unknown) {
+    profile: ReturnType<typeof createProfile>, refreshQuota: () => void, summary: () => unknown) {
   type Tab = 'pet' | 'reminders' | 'timer' | 'updates'
   let updates: UpdateControls | undefined
   let tab: Tab = 'pet'
@@ -194,7 +196,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
 
   function reflow() {
     stopSnap()
-    if (offset) finishDrag(false)
+    if (capturing) finishDrag(false)
     walk = undefined
     send('pet:cancel-motion')
     const current = win.getBounds()
@@ -204,7 +206,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     const home = fit({ x: roundCoordinate(homeX + (current.width - size.width) / 2),
       y: current.y + current.height - size.height })
     const area = screen.getDisplayMatching(home).workArea
-    const radius = Math.round(120 * settings.appearance.size)
+    const radius = Math.round(settings.appearance.walkRadius * settings.appearance.size)
     const dx = Math.min(radius, Math.max(-radius, displacement))
     win.setBounds({ ...home, x: Math.max(area.x, Math.min(area.x + area.width - home.width, home.x + dx)) })
     refreshBounds()
@@ -243,25 +245,31 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (!trusted(event)) throw new Error('Invalid renderer')
     ready = true
     previousPointer = null
-    return { appearance: settings.appearance, left: leftSide(), view: view(), tasks: summary(), timer: reminders?.snapshot().pomodoro }
+    return { appearance: settings.appearance, left: leftSide(), view: view(), tasks: summary(), timer: reminders?.snapshot().pomodoro, profile: profile.view() }
   })
+  listen('pet:touched', gesture => {
+    if ((gesture === 'tap' || gesture === 'stroke') && win.isVisible() && !panel && view().activity === 'IDLE') {
+      profile.touch({kind:'pet.touched',gesture,at:Date.now(),id:randomUUID()})
+    }
+  })
+  listen('pet:greeted', () => profile.greet(new Date()))
   listen('pet:hit', (value) => {
     if (typeof value !== 'boolean' || !win.isVisible()) return
     hit = value
     ignore()
   })
   ipcMain.handle('pet:walk', event => {
-    if (!trusted(event) || !settings.appearance.walk || panel || offset || snapTimer || hit ||
+    if (!trusted(event) || !settings.appearance.walk || panel || capturing || snapTimer || hit ||
         !win.isVisible() || view().activity !== 'IDLE') return
     const bounds = win.getBounds()
     const area = screen.getDisplayMatching(bounds).workArea
-    const distance = walkDistance(area, bounds, homeX, settings.appearance.size)
+    const distance = walkDistance(area, bounds, homeX, settings.appearance.size, Math.random, settings.appearance.walkRadius)
     if (!distance) return
     walk = { id: ++serial, from: { ...bounds, ...dimensions(area) }, distance }
     return { id: serial, distance }
   })
   listen('pet:step', input => {
-    if (!walk || !isRecord(input) || walk.id !== input.id || offset || panel || !win.isVisible()) return
+    if (!walk || !isRecord(input) || walk.id !== input.id || capturing || panel || !win.isVisible()) return
     const progress = input.progress
     if (typeof progress !== 'number' || !(progress >= 0 && progress <= 1)) { walk = undefined; return }
     if (view().activity !== 'IDLE') { walk = undefined; return }
@@ -287,7 +295,13 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   })
   ipcMain.handle('panel:initialize', event => {
     if (!trustedPanel(event)) throw new Error('Invalid renderer')
-    return { appearance: settings.appearance, tab, timers: reminders?.snapshot(), updates: updates?.view() }
+    return { appearance: settings.appearance, tab, timers: reminders?.snapshot(), updates: updates?.view(), profile: profile.view() }
+  })
+  ipcMain.handle('panel:profile', (event,input) => {
+    if (!trustedPanel(event)) throw new Error('Invalid renderer')
+    const result = profile.edit(input)
+    if (!result.warning) send('pet:profile',result)
+    return result
   })
   listen('panel:update', action => updates?.command(action))
   listen('panel:close', () => panel?.close())
@@ -295,7 +309,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   listen('panel:appearance', (value) => {
     const next = parseAppearance(value)
     if (!next) return
-    const resized = settings.appearance.size !== next.size
+    const resized = settings.appearance.size !== next.size || settings.appearance.walkRadius !== next.walkRadius
     settings.appearance = next
     send('pet:appearance', next)
     if (resized) reflow()
@@ -312,7 +326,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   listen('pet:drag', (input) => {
     if (!win.isVisible() || !isRecord(input)) return
     const { phase } = input
-    if (phase === 'start' && !ignored && !offset) {
+    if (phase === 'start' && !ignored && !capturing) {
       const anchor = parsePoint(input.anchor)
       if (!anchor || anchor.x < 0 || anchor.y < 0 ||
           anchor.x >= cachedBounds.width || anchor.y >= cachedBounds.height) return
@@ -321,13 +335,16 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
       offset = anchor
       capturing = true
       ignore()
+    } else if (phase === 'stroke' && offset && !moved) {
+      // Drop the drag anchor without briefly enabling mouse passthrough.
+      offset = undefined
     } else if (phase === 'move' && offset) {
       const cursor = screen.getCursorScreenPoint()
       moved = true
       win.setBounds({ ...dimensions(screen.getDisplayNearestPoint(cursor).workArea),
         x: cursor.x - offset.x, y: cursor.y - offset.y })
       refreshBounds()
-    } else if ((phase === 'end' || phase === 'cancel') && offset) finishDrag(phase === 'end')
+    } else if ((phase === 'end' || phase === 'cancel') && capturing) finishDrag(phase === 'end')
   })
   function load() {
     ready = false
@@ -340,14 +357,14 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (kind === 'graphics' && !fallback) {
       log('WebGL 初始化或上下文异常，切换到 Canvas 2D')
       fallback = true
-      if (offset) finishDrag(false)
+      if (capturing) finishDrag(false)
       load()
     }
   })
   const recoveries: number[] = []
   win.webContents.on('render-process-gone', (_event, details) => {
     log('渲染进程退出（' + details.reason + '）')
-    if (offset) finishDrag(false)
+    if (capturing) finishDrag(false)
     const now = Date.now()
     while (recoveries.length && recoveries[0] < now - 60000) recoveries.shift()
     if (recoveries.length >= 2) return
@@ -359,7 +376,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     panel?.close()
     walk = undefined
     send('pet:cancel-motion')
-    if (offset) finishDrag(false)
+    if (capturing) finishDrag(false)
     stopSnap()
     hit = false
     previousPointer = null
@@ -373,7 +390,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     stopSnap()
     screen.removeListener('display-removed', reflow)
     screen.removeListener('display-metrics-changed', reflow)
-    for (const key of ['pet:initialize', 'pet:walk', 'panel:initialize', 'panel:command']) ipcMain.removeHandler(key)
+    for (const key of ['pet:initialize', 'pet:walk', 'panel:initialize', 'panel:command', 'panel:profile']) ipcMain.removeHandler(key)
     for (const [channel, listener] of listeners) ipcMain.removeListener(channel, listener)
   })
 

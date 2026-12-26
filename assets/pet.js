@@ -13,7 +13,8 @@
   // Happy 抬手时高度到 373.4，比作者视口高出 40，用视口取景会被裁掉。
   var FRAME = { x: -229.1, y: -10.6, w: 443.6, h: 373.4 }
   var FRAMING = 1.04
-  var DRAG_THRESHOLD_SQ = 9
+  var gestures, walk, pose
+  var gaze, touch, zones, particles, face, crown
   var SIZE_MIN = 0.6
   var SIZE_MAX = 2.0
   // Interact 前后段的分界（秒）：2.10s = 30fps 第 63 帧，动作回正的中心点。
@@ -161,34 +162,23 @@
   // 方舟模型一个都没有 ⇒ 永远判定未命中。
   function hitTest(clientX, clientY) {
     if (!pet.skeleton) return false
-    if (!contains(canvas.getBoundingClientRect(), { x: clientX, y: clientY })) return false
+    var pixel = gestures.canvasPixel(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height, pet.flipped)
+    if (!pixel) return false
     if (pet.mode === 'canvas') {
       // 2D 降级：直接读像素 alpha
-      var rect2 = canvas.getBoundingClientRect()
-      if (!rect2.width || !rect2.height) return false
-      var cxp = Math.floor(((clientX - rect2.left) / rect2.width) * canvas.width)
-      var cyp = Math.floor(((clientY - rect2.top) / rect2.height) * canvas.height)
-      if (cxp < 0 || cyp < 0 || cxp >= canvas.width || cyp >= canvas.height) return false
-      if (pet.flipped) cxp = canvas.width - 1 - cxp
       try {
-        var data = pet.ctx.getImageData(cxp, cyp, 1, 1).data
+        var data = pet.ctx.getImageData(pixel.x, pixel.y, 1, 1).data
         return data[3] > 24
       } catch (err) {
         return true // 读不到像素时退化成"整块可点"
       }
     }
     if (!pet.gl) return false
-    var rect = canvas.getBoundingClientRect()
-    if (!rect.width || !rect.height) return false
-    var px = Math.floor(((clientX - rect.left) / rect.width) * canvas.width)
-    var py = Math.floor(((clientY - rect.top) / rect.height) * canvas.height)
-    if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) return false
-    if (pet.flipped) px = canvas.width - 1 - px
     var gl = pet.gl
     var win = 5
     var half = 2
-    var x0 = Math.max(0, Math.min(canvas.width - win, px - half))
-    var y0 = Math.max(0, Math.min(canvas.height - win, canvas.height - py - half - 1))
+    var x0 = Math.max(0, Math.min(canvas.width - win, pixel.x - half))
+    var y0 = Math.max(0, Math.min(canvas.height - win, canvas.height - pixel.y - half - 1))
     var buf = new Uint8Array(win * win * 4)
     try { gl.readPixels(x0, y0, win, win, gl.RGBA, gl.UNSIGNED_BYTE, buf) } catch (err) { return false }
     for (var i = 3; i < buf.length; i += 4) if (buf[i] > 24) return true
@@ -366,17 +356,42 @@
   var frameAcc = 0
 
   function isIdleNow() {
-    return !motion && !layers.overlay && !layers.work && !pet.segment && !pet.pingpong && !drag
+    return !motion && !layers.overlay && !layers.work && !pet.segment && !pet.pingpong && !drag && !touch.active && !particles.count
+  }
+
+  function modelPoint(point) {
+    var x = (point.x - pet.pos.x) / host.offsetWidth - 0.5
+    var y = (point.y - pet.pos.y) / host.offsetHeight - 0.5
+    var scale = pet.mode === 'canvas' ? pet.canvasScale : 1 / pet.camera.zoom
+    return {
+      x: FRAME.x + FRAME.w / 2 + (pet.flipped ? -x : x) * canvas.width / scale,
+      y: FRAME.y + FRAME.h / 2 - y * canvas.height / scale,
+    }
+  }
+  function zoneAt(x, y) {
+    return zones.zone(modelPoint({x:x,y:y}), face, crown)
+  }
+  function resetReaction() {
+    if (!touch) return
+    touch.reset()
+    gaze.reset()
+    particles.clear()
+  }
+  function quietIdle() {
+    return !panelOpen && !document.hidden && !motion && !tasks.count && latestView.activity === 'IDLE' &&
+      !layers.overlay && !layers.work && !deferredFeedback && pet.current === 'Idle' &&
+      !(bubbleShown && ['notice','quota','codex'].includes(bubbleOwner))
+  }
+  function react(kind, x, y, dx) {
+    touch.begin(kind, pet.flipped ? -dx : dx)
+    if (settings.particles) particles.emit(x, y, settings.size, kind !== 'face')
   }
 
   function advancePose(dt) {
     renderFeedback()
     idleActions()
     // Restore unkeyed targets before applying Spine. Offsets never accumulate.
-    for (var saved of restoreBones) {
-      saved[0].x = saved[1]; saved[0].y = saved[2]; saved[0].rotation = saved[3]
-    }
-    restoreBones.length = 0
+    pose.restore()
     pet.state.update(dt)
     // 思考循环：手动推相位（entry.timeScale 已置 0，update 不会自己走）
     if (pet.think && pet.current === 'Special_B') {
@@ -413,7 +428,14 @@
     }
     pet.state.apply(pet.skeleton)
     stepPose(dt)
+    if (quietIdle()) {
+      if (settings.gaze && (pointer || gaze.x || gaze.y || gaze.tilt)) {
+        gaze.apply(dt, pose, face, pointer && !drag && pet.pos ? modelPoint(pointer) : null)
+      }
+      touch.apply(dt, pose)
+    } else resetReaction()
     pet.skeleton.updateWorldTransform()
+    particles.draw(dt, settings.opacity)
 
     if (pet.segment && pet.segment.entry.trackTime >= pet.segment.to) endSegment()
 
@@ -484,8 +506,7 @@
   var motion = null
   var motionEpoch = 0
   var nextIdle = 0
-  var restoreBones = []
-  function scheduleIdle() { nextIdle = Date.now() + 60000 + Math.random() * 120000 }
+  function scheduleIdle() { nextIdle = Date.now() + (60000 + Math.random() * 120000) / settings.activityRate }
   function nearPet() {
     if (!pointer || !pet.pos) return false
     var rect = canvas.getBoundingClientRect()
@@ -517,45 +538,18 @@
     var route = await api.walk().catch(function () { return null })
     if (!route || epoch !== motionEpoch || blocked() || !settings.walk) return
     var scale = host.offsetWidth / (FRAME.w * FRAMING)
-    var travel = Math.abs(route.distance) / scale
-    var steps = Math.max(2, Math.round(travel / 15)) + 1
     var flip = settings.mirror === 'auto' ? route.distance > 0 : pet.flipped
     var turning = flip !== pet.flipped
     setFlipped(flip)
-    motion = { id: route.id, steps: steps, time: turning ? -0.30 : 0,
-      stride: Math.sign(route.distance) * (flip ? -1 : 1) * travel / (steps - 1) }
-  }
-  function offsetBone(name, x, y, rotation) {
-    var bone = pet.skeleton.findBone(name)
-    if (!bone) return
-    restoreBones.push([bone, bone.x, bone.y, bone.rotation])
-    bone.x += x
-    bone.y += y
-    bone.rotation += rotation
+    motion = { id: route.id, ...walk.planWalk(route.distance, scale, flip, turning) }
   }
   function stepPose(dt) {
     if (!motion) return
     motion.time += dt
-    if (motion.time <= 0) return
-    var n = motion.steps
-    var t = Math.min(n, motion.time / 0.34)
-    var k = Math.min(n - 1, Math.floor(t))
-    var f = t - k
-    var root = k === 0 ? f * f / 2 : k === n - 1 ? n - 1 - (1 - f) ** 2 / 2 : t - 0.5
-    var swing = f * f * (3 - 2 * f)
-    var lift = Math.sin(Math.PI * f) ** 2
-    var dir = k % 2 ? -1 : 1
-    var stride = motion.stride
-    var foot = Math.max(0, k - 1) * (1 - swing) + Math.min(n - 1, k + 1) * swing
-    offsetBone(dir > 0 ? 'HM_L_Foot_ik' : 'HM_R_Foot_ik', (foot - root) * stride, 9 * lift, 0)
-    offsetBone(dir > 0 ? 'HM_R_Foot_ik' : 'HM_L_Foot_ik', (k - root) * stride, 0, 0)
-    var weight = Math.sin(t * Math.PI)
-    offsetBone('HM_Hip', 2 * weight, 1.8 * lift, -1.3 * weight)
-    offsetBone('HM_Body', 0, 0, 0.9 * weight)
-    offsetBone('HM_L_Arm_Root', 0, 0, 3 * weight)
-    offsetBone('HM_R_Arm_Root', 0, 0, -3 * weight)
-    api.step(motion.id, root / (n - 1))
-    if (t === n) { motion = null; scheduleIdle() }
+    var progress = walk.walkPose(motion, pose)
+    if (progress === null) return
+    api.step(motion.id, progress)
+    if (progress === 1) { motion = null; scheduleIdle() }
   }
 
   var alertQueue = []
@@ -600,20 +594,32 @@
     }
   }
   var nextChat = 0
+  var profile
+  function say(scene) {
+    return dialogue.say(scene).replace(/^博士(?=[，！？、的])/, function () { return profile.name })
+  }
   var lastGreeting = ''
+  function scheduleChat() { nextChat = performance.now() + (15 + Math.random() * 15) * 60000 / settings.chatRate }
   function idleChat() {
     var now = performance.now()
     if (now < nextChat) return
-    nextChat = now + (15 + Math.random() * 15) * 60000
+    scheduleChat()
     if (!settings.bubble || blocked() || bubbleShown || motion || pet.segment ||
         (timerView?.running && timerView.phase === 'focus')) return
     var date = new Date()
+    var day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2,'0')).join('-')
+    if (profile.birthday === day.slice(5) && profile.greeted !== day) {
+      showBubble(profile.name + '，生日快乐！采购部今天给你留了块蛋糕。', 5200, 'chat')
+      profile.greeted = day
+      api.greeted()
+      return
+    }
     var greeting = dialogue.greeting(date)
     var key = date.toDateString() + greeting
     var scene = lastGreeting !== key ? dialogue.specialDay(date) || greeting
       : Math.random() < 0.15 ? 'stretch' : Math.random() < 0.3 ? 'shop' : 'idle'
     lastGreeting = key
-    showBubble(dialogue.say(scene), 5200, 'chat')
+    showBubble(say(scene), 5200, 'chat')
   }
   function idleActions() {
     showQuotaAlert()
@@ -634,19 +640,32 @@
     api.hit(hit)
   }
 
-  function contains(rect, p) {
-    return p.x >= rect.left && p.x < rect.right && p.y >= rect.top && p.y < rect.bottom
-  }
-
   var clicks = 0
   var lastClick = 0
   var drag = null
+  function beginStroke() {
+    if (!drag || drag.stroke || !settings.stroke || !quietIdle() || !zones.canStroke(drag, performance.now())) return
+    drag.stroke = true
+    clicks = 0
+    api.drag('stroke')
+  }
+  function releasePress() {
+    var press = drag
+    clearTimeout(press.captureTimer)
+    clearTimeout(press.holdTimer)
+    drag = null
+    if (document.body.hasPointerCapture(press.id)) document.body.releasePointerCapture(press.id)
+    return press
+  }
   window.addEventListener('pointerdown', function (event) {
-    if (phase !== 'running' || event.button !== 0) return
+    if (phase !== 'running' || event.button !== 0 || drag) return
     if (!hitTest(event.clientX, event.clientY)) return
     event.preventDefault()
     cancelMotion()
-    drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false }
+    var area = settings.stroke && quietIdle() ? zoneAt(event.clientX, event.clientY) : 'body'
+    drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false,
+      zone: area, since: performance.now(), lastX: event.clientX, lastPulse: -Infinity }
+    if (area === 'head') drag.holdTimer = setTimeout(beginStroke, 350)
     document.body.setPointerCapture(event.pointerId)
     api.drag('start', { x: event.clientX, y: event.clientY })
   })
@@ -656,18 +675,28 @@
       updateHit({ x: event.clientX, y: event.clientY })
       return
     }
-    var dx = event.screenX - drag.x
-    var dy = event.screenY - drag.y
-    if (dx * dx + dy * dy >= DRAG_THRESHOLD_SQ) drag.moved = true
+    beginStroke()
+    if (drag.stroke) {
+      var dx = event.clientX - drag.lastX
+      var now = performance.now()
+      if (quietIdle() && Math.abs(dx) >= 4 * settings.size && now - drag.lastPulse >= 260 &&
+          zoneAt(event.clientX, event.clientY) === 'head' && hitTest(event.clientX, event.clientY)) {
+        drag.lastX = event.clientX
+        drag.lastPulse = now
+        react('stroke', event.clientX, event.clientY, dx)
+      }
+      return
+    }
+    drag.moved = gestures.isDragging(drag, event.screenX, event.screenY)
     if (drag.moved) api.drag('move')
   })
 
   function cancelDrag() {
     if (!drag) return
     clicks = 0
-    clearTimeout(drag.captureTimer)
-    drag = null
+    releasePress()
     api.drag('cancel')
+    resetReaction()
     lastHit = false
     resumeAfterDrag()
     updateHit()
@@ -681,25 +710,29 @@
 
   window.addEventListener('pointerup', function (event) {
     if (!drag || event.pointerId !== drag.id) return
-    var moved = drag.moved
-    clearTimeout(drag.captureTimer)
-    drag = null
+    beginStroke()
+    var press = releasePress()
     api.drag('end')
     // main 清除 hit 状态后重新同步，避免停在刚松开的角色上时被穿透。
     lastHit = false
     updateHit({ x: event.clientX, y: event.clientY })
-    if (moved || panelOpen || (bubbleShown && ['notice','quota','codex'].includes(bubbleOwner))) {
+    if (press.stroke && Number.isFinite(press.lastPulse) && quietIdle()) api.touched('stroke')
+    if (press.stroke || press.moved || panelOpen || (bubbleShown && ['notice','quota','codex'].includes(bubbleOwner))) {
       clicks = 0
     } else if (tasks.count || latestView.activity !== 'IDLE') {
       clicks = 0
       showBubble(taskSummary() || activityLabels[latestView.activity], 5200)
     } else {
-      if (!pet.segment) playSegment()
+      api.touched('tap')
+      if (press.zone !== 'body' && quietIdle()) {
+        react(press.zone, event.clientX, event.clientY, event.clientX - innerWidth / 2)
+        playSound('click')
+      } else if (!pet.segment) playSegment()
       var now = performance.now()
-      clicks = now - lastClick < 1500 ? clicks + 1 : 1
+      clicks = gestures.nextClick(clicks, lastClick, now)
       lastClick = now
       var scene = clicks === 1 && Math.random() < 0.25 ? dialogue.greeting(new Date()) : dialogue.clickScene(clicks)
-      showBubble(dialogue.say(scene), 5200)
+      showBubble(say(scene), 5200)
     }
     resumeAfterDrag()
   })
@@ -724,6 +757,7 @@
   document.addEventListener('visibilitychange', function () {
     if (phase !== 'running') return
     if (document.hidden) {
+      resetReaction()
       cancelMotion()
       cancelDrag()
       lastHit = false
@@ -1158,6 +1192,10 @@
 
   function applyView(view) {
     latestView = view
+    if (drag?.stroke && (view.activity !== 'IDLE' || view.feedback?.sequence > lastFeedback)) {
+      cancelDrag()
+      return
+    }
     if (view.activity !== 'IDLE' || view.feedback?.sequence > lastFeedback) {
       clicks = 0
       if (bubbleShown && (bubbleOwner === 'chat' ||
@@ -1214,18 +1252,34 @@
     var graphicsBoot = false
     try {
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
-      dialogue = await import('/dialogue.js')
-      nextChat = performance.now() + (15 + Math.random() * 15) * 60000
+      var PoseOffsets, Gaze, Particles
+      ;[dialogue, gestures, walk, { PoseOffsets }, { Gaze }, zones, { Particles }] = await Promise.all([
+        import('/dialogue.js'), import('/interaction/pointer.js'), import('/animation/walk.js'),
+        import('/animation/pose.js'), import('/animation/gaze.js'), import('/animation/touch.js'), import('/effects/particles.js')])
+      gaze = new Gaze()
+      touch = new zones.Touch()
+      particles = new Particles()
       api.onPointer(function (point) { pointer = point; updateHit() })
       api.onMirror(function (left) { displayLeft = left; resolveFlip() })
       api.onTimer(function (timer) { timerView = timer; drawTimer() })
       api.onNotice(onNotice)
       api.onNoticeSound(function (happy) { playSound(happy ? 'coin' : 'click') })
       api.onCancelMotion(cancelMotion)
-      api.onPanel(function (open) { panelOpen = open; clicks = 0; cancelMotion() })
+      api.onPanel(function (open) {
+        panelOpen = open
+        if (open) { cancelDrag(); resetReaction() }
+        clicks = 0
+        cancelMotion()
+      })
       api.onAppearance(function (value) {
         var preview = value.sound && !settings.sound
+        var activityChanged = value.activityRate != null && value.activityRate !== settings.activityRate
+        var chatChanged = value.chatRate != null && value.chatRate !== settings.chatRate
         Object.assign(settings, value)
+        if (activityChanged) scheduleIdle()
+        if (chatChanged) scheduleChat()
+        if (!settings.gaze) gaze.reset()
+        if (!settings.particles) particles.clear()
         if (!settings.bubble) hideBubble()
         if (!settings.quotaAlerts || !settings.bubble) updateAlerts([])
         if (preview) { audioEnsure(); loadSounds(); playSound('click') }
@@ -1233,9 +1287,12 @@
       })
       api.onAlert(updateAlerts)
       api.onTasks(function (value) { tasks = value })
-      scheduleIdle()
       var initial = await api.initialize()
+      profile = initial.profile
+      api.onProfile(function (value) { profile = value })
       Object.assign(settings, initial.appearance)
+      scheduleIdle()
+      scheduleChat()
       displayLeft = initial.left
       latestView = initial.view
       tasks = initial.tasks
@@ -1314,6 +1371,9 @@
       pet.interactDuration = interact ? interact.duration : 5.93
 
       pet.skeleton = skeleton
+      face = skeleton.findBone('HM_Face')
+      crown = skeleton.findBone('HM_Head')
+      pose = new PoseOffsets(skeleton)
       pet.state = state
       if (pet.mode === 'gl') {
         pet.renderer = new spine.webgl.SceneRenderer(canvas, context, false)
@@ -1339,6 +1399,10 @@
         get mode() { return pet.mode },
         get animation() { return pet.current },
         get walking() { return !!motion },
+        zoneAt,
+        get gaze() { return [gaze.x, gaze.y, gaze.tilt] },
+        get stroking() { return !!drag?.stroke },
+        get particles() { return particles.count },
         get flipped() { return pet.flipped },
         get frames() { return pet.frames },
         get activity() { return latestView.activity },
