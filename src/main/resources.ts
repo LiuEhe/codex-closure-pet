@@ -1,3 +1,4 @@
+import { artwork } from '../pet/effects/art.js'
 import { app, protocol } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -25,6 +26,8 @@ export function registerResources(materialRoot: string) {
     if (url.host !== 'app' || url.username || url.password || request.method !== 'GET') {
       return new Response(null, { status: 404 })
     }
+    const gift=/^\/effects\/(coffee|parts|cake|tools)\.svg$/.exec(url.pathname)
+    if (gift) return new Response(artwork(gift[1]),{headers:{'Content-Type':'image/svg+xml','X-Content-Type-Options':'nosniff'}})
     let file: string
     if (url.pathname === '/index.html') file = join(root, 'src', 'renderer', 'index.html')
     else if (['/terminal/index.html','/terminal/app.js','/terminal/shop.js','/terminal/styles.css'].includes(url.pathname)) {

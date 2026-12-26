@@ -384,7 +384,7 @@
   }
   function react(kind, x, y, dx) {
     touch.begin(kind, pet.flipped ? -dx : dx)
-    if (settings.particles) particles.emit(x, y, settings.size, kind !== 'face')
+    if (settings.particles) particles.emit(x, y, settings.size, kind !== 'face', profile.effect)
   }
 
   function advancePose(dt) {
@@ -433,7 +433,7 @@
         gaze.apply(dt, pose, face, pointer && !drag && pet.pos ? modelPoint(pointer) : null)
       }
       touch.apply(dt, pose)
-    } else if (celebrating && layers.overlay === 'Happy') { gaze.reset(); touch.reset() }
+    } else if (celebrating && noticeAnimation && (layers.overlay === 'Happy' || layers.overlay === 'Interact')) { gaze.reset(); touch.reset() }
     else { celebrating = false; resetReaction() }
     pet.skeleton.updateWorldTransform()
     particles.draw(dt, settings.opacity)
@@ -969,7 +969,15 @@
     for (var i = 0; i < text.length; i++) {
       var ch = text.charAt(i)
       if (cur && measureText(cur + ch) > maxWidth) {
-        if (lastSpace > 0 && measureText(cur.slice(0, lastSpace)) > maxWidth * 0.45) {
+        if (cur.length > 1 && /[。，、！？；：”）》…]/.test(ch)) {
+          // Keep closing punctuation with the preceding character.
+          var chars = Array.from(cur)
+          var last = chars.pop()
+          while (chars.length > 1 && /[a-z0-9]$/i.test(chars[chars.length-1]) && /^[a-z0-9]/i.test(last) &&
+              measureText(chars[chars.length-1] + last + ch) <= maxWidth) last = chars.pop() + last
+          out.push(chars.join(''))
+          cur = last + ch
+        } else if (lastSpace > 0 && measureText(cur.slice(0, lastSpace)) > maxWidth * 0.45) {
           // Keep the separator so removing soft line breaks restores the original message.
           out.push(cur.slice(0, lastSpace + 1))
           cur = cur.slice(lastSpace + 1) + ch
@@ -1050,7 +1058,14 @@
       '<path d="' + bubblePath(w, h, tailX, tailUp) + '" fill="#000" fill-opacity=".32" transform="translate(3,3)"/>' +
       '<path d="' + bubblePath(w, h, tailX, tailUp) + '" fill="#ffffff" stroke="#20232a" stroke-width="2"/>'
 
-    if (profile?.level >= 4 && ['chat','info'].includes(bubbleOwner)) bubbleSvg.lastElementChild.setAttribute('fill','#fff0be')
+    if (['chat','info'].includes(bubbleOwner)) {
+      var colors = profile?.bubble === 'yellow' ? ['#ffe36c','#95501d']
+        : profile?.bubble === 'blue' ? ['#a6e6ff','#34569c'] : null
+      if (colors) {
+        bubbleSvg.lastElementChild.setAttribute('fill',colors[0])
+        bubbleSvg.lastElementChild.setAttribute('stroke',colors[1])
+      } else if (profile?.level >= 4) bubbleSvg.lastElementChild.setAttribute('fill','#fff0be')
+    }
     bubbleTextEl.style.left = (BUBBLE_PAD + 2) + 'px'
     bubbleTextEl.style.top = ((tailUp ? TAIL_H : 0) + BUBBLE_PAD + 1) + 'px'
     bubbleTextEl.textContent = lines.join('\n')
@@ -1318,7 +1333,24 @@
       api.onTasks(function (value) { tasks = value })
       var initial = await api.initialize()
       profile = initial.profile
-      api.onProfile(function (value) { profile = value })
+      api.onProfile(function (value) {
+        var changed = profile.bubble !== value.bubble
+        profile = value
+        if (changed && bubbleShown) refreshBubble()
+      })
+      api.onShop(function (event) {
+        if (phase !== 'running' || !quietIdle() || drag || (timerView?.running && timerView.phase === 'focus')) return
+        if (event.gift) {
+          celebrating = true
+          if (!event.level && (event.gift === 'parts' || event.gift === 'tools')) {
+            playSegment(true)
+            if (pet.segment) pet.segment.autonomous = false
+          } else playOverlay('Happy')
+          noticeAnimation = true
+          if (settings.particles) particles.present(event.gift, innerWidth/2 + 68*settings.size, pet.pos.y+113*settings.size, settings.size)
+        }
+        showBubble(event.text + (event.level ? ' 信赖升级 · ' + event.level : ''), 3600, 'chat')
+      })
       api.onLevel(function (title) {
         if (phase !== 'running' || !quietIdle() || drag || bubbleShown ||
             (timerView?.running && timerView.phase === 'focus')) return

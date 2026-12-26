@@ -61,6 +61,7 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
     }
     ipcMain.handle('terminal:initialize',event=>{
       check(event)
+      profile.visit(new Date())
       return snapshot()
     })
     ipcMain.handle('terminal:command',(event,input)=>{

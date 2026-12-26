@@ -249,12 +249,15 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   let previous=profile.petView()
   const unsubscribe=profile.subscribe(change=>{
     const next=profile.petView()
-    if (next.name!==previous.name || next.birthday!==previous.birthday || next.level!==previous.level) {
+    if (next.name!==previous.name || next.birthday!==previous.birthday || next.level!==previous.level ||
+        next.bubble!==previous.bubble || next.effect!==previous.effect) {
       send('pet:profile',next)
     }
     previous=next
     panelSend('panel:profile',next)
-    if (change.level && win.isVisible() && view().activity==='IDLE') send('pet:level',change.level)
+    if (!win.isVisible() || view().activity!=='IDLE') return
+    if (change.reaction) send('pet:shop',{...change.reaction,level:change.level})
+    else if (change.level) send('pet:level',change.level)
   })
   listen('pet:line',lineId=>{
     if (typeof lineId==='string' && win.isVisible() && settings.appearance.bubble) {

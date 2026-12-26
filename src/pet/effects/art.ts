@@ -33,5 +33,5 @@ const drawings:Record<string,string>={
     '<path fill="#784427" d="'+star+'" transform="translate(20 12) scale(.50)"/><path stroke="white" d="M22 23Q26 15 36 14"/>',
 }
 export function artwork(id:string) {
-  return '<svg class="art" aria-hidden="true" viewBox="0 0 80 80" stroke="#25273c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">'+drawings[id]+'</svg>'
+  return '<svg xmlns="http://www.w3.org/2000/svg" class="art" aria-hidden="true" viewBox="0 0 80 80" stroke="#25273c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">'+drawings[id]+'</svg>'
 }

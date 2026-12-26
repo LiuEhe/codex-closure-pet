@@ -47,7 +47,7 @@ export function trade(wallet:Wallet,key:string,at:number,level:number,input:Reco
     points=use(wallet,item,action,giftCap-day.gifted)
     if (points) {
       day.gifted+=points
-      reaction={text:'给我的'+item.title+'？谢谢啦！信赖 +'+points,gift:item.id}
+      reaction={text:'给我的'+item.title+'？谢谢啦！\n信赖 +'+points,gift:item.id}
     }
   }
   wallet.operations.push(op)
