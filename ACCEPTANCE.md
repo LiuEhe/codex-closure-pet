@@ -14,6 +14,8 @@
 | 步态与性能基准 | `npm run test:electron -- --baseline` 和 `npm run test:electron -- --baseline --canvas` | 记录同一场景的帧间隔、渲染进程 CPU 时间与工作集。另加 `--record` 生成[动作回放](doc/plan/baseline.md)，录制时不计性能 |
 | 自主行走、设置面板、额度、回复短播 | `npm run test:electron -- --upgrade --capture` | 双向移动、打断、缩放、额度和短播时序 |
 | 本地陪伴与提醒优先级 | `npm run test:electron -- --companion` | 模拟跨时段、专注静默、工作中跳过、生日问候和额度打断 |
+| 采购部终端与成长 | `npm run test:electron -- --terminal --level --capture --record` | 临时历史、双入口、重复开关、小窗口、资料同步、收藏、气泡可见性和升级反馈。查看 `build/terminal-*.png` 和 `build/terminal-level.webm` |
+| 打包后的采购部终端 | `npm run test:electron -- --first-run --asar --terminal` | 核对归档、图标、桌宠和终端隔离，确认五页可操作 |
 | 视线、摸头与资料 | `npm run test:electron -- --touch --capture --record`，再追加 `--canvas` 单独复测 | 真实面板缩放、镜像、长按、粒子、失去捕获、审批接管和生日校验，查看 `build/touch-*.png` 和 `build/touch-*.webm` |
 | 窗口、拖拽、吸附、坐标换算 | `npm run test:electron -- --drag` | 拖动过程、松开吸附，另做真机穿透和跨屏检查 |
 | 提醒、番茄钟、通知 | `npm run test:electron -- --timers --capture` | 面板、托盘、倒计时、气泡优先级和通知回退 |
