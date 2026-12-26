@@ -31,6 +31,8 @@
 | `npm run verify:assets` | 核对受保护资源集合和哈希 |
 | `npm run test:electron` | 默认 WebGL 桌宠基础行为 |
 | `npm run test:electron -- --canvas` | Canvas 回退路径 |
+| `npm run test:electron -- --baseline` | [动作与性能基准](baseline.md)，追加 `--canvas` 单独复测。另加 `--record` 录制时不计性能 |
+| `npm run test:electron -- --touch --capture --record` | [互动实测](01-interaction.md#开发版实测)，追加 `--canvas` 单独复测。检查三档缩放、镜像、分区、捕获、打断和资料 |
 | `npm run test:electron -- --drag` | 拖动和吸附 |
 | `npm run test:electron -- --upgrade --capture` | 行走、面板、额度、回复短播及静态截图 |
 | `npm run test:electron -- --companion` | 本地台词、专注静默、生日和打断 |
@@ -43,12 +45,12 @@
 
 ## 按期增加的检查
 
-以下测试文件是拟新增的用例，放在 `tests/` 下。扩展 [Electron 场景](../../tests/electron-smoke.mjs)时同步维护测试入口和资源一致性检查，新增参数在实现后再写入命令清单。
+以下测试文件放在 `tests/` 下，已实现的用例附有链接。扩展 [Electron 场景](../../tests/electron-smoke.mjs)时同步维护测试入口和资源一致性检查，新增参数在实现后再写入命令清单。
 
-| 版本 | 拟新增单测 | 专项场景与必须观察的结果 |
+| 版本 | 单测 | 专项场景与必须观察的结果 |
 |---|---|---|
-| 准备期 | `migration.test.mjs` | v1.2.2 临时旧档、未来版本、损坏、备份、写入中断，原位置和提醒保留 |
-| [v1.3](01-interaction.md) | `interaction.test.mjs`、`animation.test.mjs` | 摸头和拖动边界、镜像、回正、粒子、连击、缩放及中途打断 |
+| 准备期 | [迁移](../../tests/migration.test.mjs)、[动画](../../tests/animation.test.mjs) | v1.2.2 临时旧档、未来版本、损坏、备份、写入中断，原位置和提醒保留 |
+| [v1.3](01-interaction.md) | [手势](../../tests/interaction.test.mjs)、[陪伴资料](../../tests/companion.test.mjs) | 摸头和拖动边界、镜像、回正、粒子、连击、缩放及中途打断 |
 | [v1.4](02-companion.md) | `companion.test.mjs`、`achievements.test.mjs`、`collection.test.mjs` | 跨日、信赖封顶、收藏迁移、终端焦点与重复开关 |
 | [v1.5](03-shop.md) | `economy.test.mjs` | 快速双击、过期报价、负值、重复赠礼、断电恢复、装备与收礼动画 |
 | [v1.6](04-productivity.md) | `productivity.test.mjs`、`statistics.test.mjs` | 重复待办、跨午夜计时、延迟确认、账号隔离、图表和通知回退 |
