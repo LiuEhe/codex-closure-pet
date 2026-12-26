@@ -1,3 +1,8 @@
+import { achievements, badges, scenesOf } from './achievements.js'
+import { initialProgress, parseProgress, type Progress } from './progress.js'
+import { rank, levels, promotions } from './trust.js'
+import { credit, rules, sources, emptyDay, type Source } from './rewards.js'
+import { entries, byId, sceneNames } from '../pet/dialogue-catalog.js'
 import { join } from 'node:path'
 import { isRecord } from '../main/settings.js'
 import { openStore } from '../storage/store.js'
@@ -34,71 +39,183 @@ function parse(value: unknown): Profile {
   return { ...parsePreferences(value), days: value.days, touches: value.touches, greeted: value.greeted }
 }
 
+type State = Profile & { progress:Progress }
+type Event = Extract<CompanionEvent,{kind:'pet.touched'|'pet.dialogueShown'}> |
+  {kind:'focus.completed'|'codex.completed'; id:string; at:number}
+export type Celebration = { level?:string; badges:string[] }
+
+function parseState(raw: unknown):State {
+  if (!isRecord(raw)) throw Error('资料无效')
+  return {...parse(raw),progress:parseProgress(raw.progress)}
+}
+
+function totals(data:State) {
+  const p = data.progress
+  const ids = Object.keys(p.collected)
+  return {days:data.days.length,touches:data.touches,strokes:p.strokes,focus:p.focus,
+    lines:ids.length,favorites:p.favorites.length,scenes:scenesOf(ids)}
+}
+
 export function createProfile(directory: string, log: (message: string) => void, now = new Date()) {
-  let data: Profile = { name:'博士', birthday:'', days:[], touches:0, greeted:'' }
-  let store: ReturnType<typeof openStore<Profile>> | undefined
+  let data: State = { name:'博士', birthday:'', days:[], touches:0, greeted:'', progress:initialProgress() }
+  let store: ReturnType<typeof openStore<State>> | undefined
   let warning = ''
-  let dirty = false
-  let timer: NodeJS.Timeout | undefined
+  let revision = 0
+  const listeners = new Set<(change:Celebration)=>void>()
+  const pending = new Map<string,Event>()
   try {
-    store = openStore(join(directory,'companion.json'), {version:1,parse})
+    store = openStore(join(directory,'companion.json'), {version:2,parse:parseState,
+      migrations:new Map([[1,raw=>({...parse(raw),progress:initialProgress()})]])})
     data = store.read() ?? data
   } catch {
     warning = '陪伴记录无法读取，原文件已保留'
     log(warning)
   }
 
-  function flush() {
-    clearTimeout(timer)
-    timer = undefined
-    if (!dirty || !store) return
-    try {
-      store.save(data)
-      dirty = false
-      warning = ''
-    } catch {
-      if (!warning) log('保存陪伴记录失败')
-      warning = '保存失败，请重试'
-    }
+  function emit(change:Celebration) {
+    revision++
+    for (const listener of listeners) listener(change)
   }
-  function visit(date: Date) {
-    const key = localDay(date)
-    if (!store || data.days.includes(key)) return false
-    data.days.push(key)
-    dirty = true
-    flush()
+
+  // Publish only durable changes. A failed write leaves the previous snapshot intact.
+  function save(next:State, at:number) {
+    if (!store) return false
+    const p = next.progress
+    const stats = totals(next)
+    const earned:string[] = []
+    for (const badge of achievements) {
+      if (Object.hasOwn(p.unlocked,badge.id) || badge.measure(stats)<badge.goal) continue
+      p.unlocked[badge.id]=at
+      p.unread.push(badge.id)
+      earned.push(badge.title)
+    }
+    const level = promotions(data.progress.trust,p.trust).at(-1)?.title
+    try { store.save(next) }
+    catch {
+      if (!warning) log('保存陪伴记录失败')
+      warning='保存失败，请重试'
+      emit({badges:[]})
+      return false
+    }
+    data=next
+    warning=''
+    emit({level,badges:earned})
     return true
+  }
+
+  function award(next:State, key:string, source:Source) {
+    const p = next.progress
+    p.trust += credit(p.earned[key] ??= emptyDay(),source)
+  }
+  function meet(next:State, key:string) {
+    if (!next.days.includes(key)) next.days.push(key)
+    award(next,key,'visit')
+  }
+  function visit(date:Date) {
+    const key=localDay(date)
+    if (!store || data.progress.earned[key]?.visit) return false
+    const next=structuredClone(data)
+    meet(next,key)
+    return save(next,date.getTime())
   }
   function view() {
     return { name:data.name, birthday:data.birthday, greeted:data.greeted,
       firstSeen:data.days[0], days:data.days.length, touches:data.touches, warning }
   }
-  function edit(input: unknown) {
+  function petView() { return {...view(),level:rank(data.progress.trust).level} }
+  function edit(input:unknown) {
     if (!store) return view()
-    let next
-    try { next = parsePreferences(input) }
+    let prefs
+    try { prefs = parsePreferences(input) }
     catch (error) { return { ...view(), warning: (error as Error).message } }
-    const prior = data
-    data = { ...data, ...next }
-    dirty = true
-    flush()
-    if (warning) data = prior
+    save({...structuredClone(data),...prefs},Date.now())
     return view()
   }
-  function touch(event: Extract<CompanionEvent, {kind:'pet.touched'}>) {
-    if (!store) return
-    visit(new Date(event.at))
-    data.touches++
-    dirty = true
-    timer ??= setTimeout(flush, 1000)
+
+  function record(event:Event): boolean {
+    if (!store || !Number.isSafeInteger(event.at) || event.at<0 || event.at>8.64e15) return false
+    if (!['pet.touched','pet.dialogueShown','focus.completed','codex.completed'].includes(event.kind)) return false
+    const p = data.progress
+    const receipt = event.kind + ':' + event.id
+    if (event.kind === 'pet.dialogueShown') {
+      if (!byId.has(event.lineId)) return false
+      if (Object.hasOwn(p.collected,event.lineId)) return true
+    } else if (event.kind === 'pet.touched') {
+      if (p.recentTouches.includes(event.id)) return true
+    } else if (p.receipts.includes(receipt)) return true
+
+    const next=structuredClone(data)
+    const state=next.progress
+    const key=localDay(new Date(event.at))
+    if (event.kind === 'pet.dialogueShown') {
+      state.collected[event.lineId]=event.at
+    } else if (event.kind === 'pet.touched') {
+      meet(next,key)
+      next.touches++
+      state.recentTouches.push(event.id)
+      if (state.recentTouches.length>512) state.recentTouches.shift()
+      if (event.gesture==='stroke') {
+        state.strokes++
+        award(next,key,'stroke')
+      }
+    } else {
+      state.receipts.push(receipt)
+      if (event.kind==='focus.completed') state.focus++
+      award(next,key,event.kind==='focus.completed'?'focus':'codex')
+    }
+    if (save(next,event.at)) {
+      pending.delete(receipt)
+      return true
+    }
+    // Timer and task producers keep their own durable retry queues.
+    if (event.kind.startsWith('pet.')) pending.set(receipt,event)
+    return false
   }
-  function greet(date: Date) {
+
+  function greet(date:Date) {
     const day = localDay(date)
     if (!store || data.birthday !== day.slice(5) || data.greeted === day) return
-    data.greeted = day
-    dirty = true
-    flush()
+    save({...structuredClone(data),greeted:day},date.getTime())
   }
+  function flush() {
+    for (const [id,event] of pending) {
+      if (!record(event)) break
+      pending.delete(id)
+    }
+    return !!store && !warning
+  }
+  function snapshot(date=new Date()) {
+    const p=data.progress
+    const today=p.earned[localDay(date)] ?? emptyDay()
+    return { revision, profile:view(), rank:rank(p.trust), levels, strokes:p.strokes, focus:p.focus,
+      rewards:sources.map(key=>({key,...rules[key],earned:today[key]})),
+      badges:badges(totals(data),p.unlocked), unread:[...p.unread],
+      lines:entries.map(({id,scene,text})=>({id,scene:sceneNames[scene],at:p.collected[id],
+        text:Object.hasOwn(p.collected,id)?text:undefined, favorite:p.favorites.includes(id)})) }
+  }
+  function command(input:unknown):string {
+    if (!isRecord(input) || !store) return warning || '无效操作'
+    const keys=Object.keys(input).sort().join(',')
+    if (input.action==='profile' && keys==='action,birthday,name') return edit(input).warning
+    const next=structuredClone(data)
+    const p=next.progress
+    if (input.action==='favorite' && keys==='action,id,value' && typeof input.id==='string' &&
+        typeof input.value==='boolean' && byId.has(input.id) && Object.hasOwn(p.collected,input.id)) {
+      const id=input.id
+      if (p.favorites.includes(id)===input.value) return ''
+      p.favorites=input.value ? [...p.favorites,id] : p.favorites.filter(item=>item!==id)
+    } else if (input.action==='read' && keys==='action' && p.unread.length) {
+      p.unread=[]
+    } else return '无效操作'
+    save(next,Date.now())
+    return warning
+  }
+
   visit(now)
-  return {view, edit, visit, touch, greet, flush}
+  return {view,petView,edit,visit,record,touch:record,greet,flush,snapshot,command,
+    subscribe(listener:(change:Celebration)=>void) {
+      listeners.add(listener)
+      return ()=>listeners.delete(listener)
+    }}
 }
+export type Companion = ReturnType<typeof createProfile>
