@@ -90,7 +90,13 @@ export class TaskBook {
     }
   }
 
-  identify(owner: string) {
+  identify(owner: string | undefined) {
+    if (!owner) {
+      // Keep unacknowledged rows private until the same account is confirmed.
+      if (this.verified) this.revision++
+      this.verified = false
+      return
+    }
     if (this.verified && owner === this.owner) return
     this.verified = true
     if (owner === this.owner) { this.changed(); this.flush(); return }
