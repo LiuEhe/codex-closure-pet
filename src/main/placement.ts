@@ -1,7 +1,7 @@
 import type { Rectangle } from 'electron'
 
-export function walkDistance(area: Rectangle, pet: Rectangle, homeX: number, size: number, random = Math.random) {
-  const radius = Math.round(120 * size)
+export function walkDistance(area: Rectangle, pet: Rectangle, homeX: number, size: number, random = Math.random, range = 120) {
+  const radius = Math.round(range * size)
   const left = Math.max(area.x, homeX - radius) - pet.x
   const right = Math.min(area.x + area.width - pet.width, homeX + radius) - pet.x
   const minimum = 16 * size

@@ -10,6 +10,12 @@ export interface PetAppearance {
   volume: number
   walk: boolean
   interact: boolean
+  gaze: boolean
+  stroke: boolean
+  particles: boolean
+  walkRadius: number
+  activityRate: number
+  chatRate: number
   quotaAlerts: boolean
 }
 
@@ -32,6 +38,7 @@ export interface Settings {
 const defaults: PetAppearance = {
   mirror: 'auto', size: 1, bubble: true, opacity: 1, sound: true, volume: 0.7,
   walk: true, interact: true, quotaAlerts: true,
+  gaze: true, stroke: true, particles: true, walkRadius: 120, activityRate: 1, chatRate: 1,
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,7 +56,11 @@ export function parseAppearance(value: unknown): PetAppearance | undefined {
       !within(size, 0.6, 2) || !within(opacity, 0.3, 1) || !within(volume, 0, 1) ||
       typeof bubble !== 'boolean' || typeof sound !== 'boolean') return
   return { mirror, size, bubble, opacity, sound, volume,
-    walk: value.walk !== false, interact: value.interact !== false, quotaAlerts: value.quotaAlerts !== false }
+    walk: value.walk !== false, interact: value.interact !== false, quotaAlerts: value.quotaAlerts !== false,
+    gaze: value.gaze !== false, stroke: value.stroke !== false, particles: value.particles !== false,
+    walkRadius: within(value.walkRadius, 40, 300) ? value.walkRadius : defaults.walkRadius,
+    activityRate: within(value.activityRate, 0.5, 2) ? value.activityRate : defaults.activityRate,
+    chatRate: within(value.chatRate, 0.5, 2) ? value.chatRate : defaults.chatRate }
 }
 
 export function parsePoint(value: unknown): Point | undefined {
