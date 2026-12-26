@@ -120,7 +120,7 @@ label{display:grid;gap:7px;margin:20px 0;max-width:360px}
 .primary{background:var(--gold);color:#151923;font-weight:700;margin-top:22px;padding:9px 22px}
 .primary:hover{background:#ffdf92;color:#151923}
 #warning,#toast{background:#4a3c2f;color:#ffe6b2;border-radius:6px;padding:10px 16px;margin:0 0 14px}
-#toast{position:fixed;z-index:5;bottom:10px;left:50%;transform:translateX(-50%);background:#c3f7ee;color:#163039;box-shadow:0 6px 36px #0005}
+#toast{position:fixed;margin-bottom:5px;pointer-events:none;z-index:5;bottom:0;left:50%;transform:translateX(-50%);background:#c3f7ee;color:#163039;box-shadow:0 6px 36px #0005}
 dialog{width:min(420px,88vw);padding:24px}
 dialog::backdrop{background:#060a11ad}
 dialog button{float:right;font-size:20px;line-height:1.1}
@@ -151,4 +151,59 @@ blockquote{margin:28px 0;font-size:19px;line-height:1.9}
  .portrait{right:1%}
  .stats>div{justify-content:center}
  .line small{min-width:76px}
+}
+
+/* Procurement */
+.coin,.gold,.balance,.price,.honor{color:var(--gold)}
+.balance,.price,.honor,.sample,.display{display:flex;align-items:center;gap:7px}
+.balance{margin-left:auto;background:#332f28;white-space:nowrap}
+.balance small{color:inherit}
+.coin{display:inline-grid;place-content:center;background:#ffdb77;border:2px solid #efab37;
+  width:17px;height:17px;transform:rotate(12deg);border-radius:50%;font:bold 11px monospace;color:#764115}
+.honor{font-weight:650}
+.art{stroke:#25273c;stroke-width:3;width:72px;height:72px;filter:drop-shadow(0 4px 3px #0d132766)}
+.honor .art{width:36px;height:36px}
+.shelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.goods{border:1px solid var(--edge);border-radius:9px;overflow:hidden;background:var(--card);padding:0;
+  display:grid;grid-template-columns:1fr auto;text-align:left;gap:0 5px}
+.display,.sample{position:relative;justify-content:center;background-color:#25303d;
+  background-image:radial-gradient(#88a0bc33 1px,transparent 1px),radial-gradient(ellipse,#43556b88,transparent 75%);background-size:12px 12px,100% 100%}
+.display{grid-column:1/-1;height:94px}
+.display:has(b) .art{transform:translate(6px,5px)}
+.display b{position:absolute;top:0;left:0;font-size:11px;padding:3px 8px;color:var(--cyan);background:#1c434c;border-bottom-right-radius:6px}
+.deal{border-color:#806236}
+.deal .display{background-color:#3c3429;background-image:radial-gradient(#f3cd8130 1px,transparent 1px),radial-gradient(ellipse,#89683799,transparent 75%)}
+.deal .display b{color:#211a0e;background:var(--gold)}
+.goods:hover,.goods:focus-visible{border-color:var(--gold)}
+.caption{padding:9px 0 10px 13px}
+.caption small{display:block;margin-top:1px}
+.price{font-weight:700}
+.goods .price{margin-right:12px;font-size:14px;display:grid;grid-template-columns:auto auto;gap:0 5px;justify-items:end}
+.price s{color:var(--muted);font-size:12px;font-weight:400;grid-column:1/-1}
+.sample{height:116px;border-radius:6px;margin:18px 0}
+.sample .art{width:95px;height:95px}
+.sample b{padding:8px 12px;color:#20232a;border:2px solid;border-radius:5px}
+.sample .blue{background:#a6e6ff;border-color:#34569c}
+.sample .yellow{background:#ffe36c;border-color:#95501d}
+#order label{display:flex;align-items:center;margin:0}
+#qty{width:76px}
+#order .primary{float:none;width:100%;font-size:15px;padding:13px;margin-top:14px}
+#issue:not(:empty){margin-top:10px;color:#ffbd99}
+.earnings{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:18px;margin:12px 0}
+.earnings h2{margin:5px 0}
+.entry{display:grid;grid-template-columns:1fr 1.5fr .6fr .7fr;gap:8px;align-items:center;font-size:13px;padding:10px 0;border-bottom:1px solid var(--edge)}
+.entry>*{overflow-wrap:anywhere}
+.entry>:nth-child(n+3){text-align:right}
+@media(max-height:560px){nav button{height:36px}.brand{margin-bottom:18px}}
+@media(max-width:850px){
+ .shelf{gap:9px}.caption{padding-left:9px;font-size:13px}.goods .price{margin-right:8px;font-size:13px}
+}
+@media(max-width:640px){
+ .shelf{grid-template-columns:repeat(2,minmax(0,1fr))}
+ nav{min-width:0;display:grid;grid-template-columns:repeat(4,1fr)}
+ nav button{height:32px;padding:0 5px}
+ .balance small,.user span{display:none}
+ .user b{max-width:75px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ h1{font-size:18px;white-space:nowrap}
+ .entry{grid-template-columns:1fr 1.35fr .7fr .7fr}
 }

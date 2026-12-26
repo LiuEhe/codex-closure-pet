@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>采购部终端</title>
 <link rel="stylesheet" href="styles.css">
-<script defer src="app.js"></script>
+<script type="module" src="app.js"></script>
 </head>
 <body>
 <aside>
@@ -16,6 +16,9 @@
     <button data-page="archive"><span data-icon="folder"></span>陪伴档案</button>
     <button data-page="badges"><span data-icon="award"></span>成就 <b id="unread" hidden></b></button>
     <button data-page="lines"><span data-icon="book"></span>台词图鉴</button>
+    <button data-page="shop"><span data-icon="shop"></span>采购中心</button>
+    <button data-page="bag"><span data-icon="bag"></span>背包</button>
+    <button data-page="wallet"><span data-icon="wallet"></span>收支</button>
     <button data-page="settings"><span data-icon="settings"></span>资料设置</button>
   </nav>
   <div class="local"><span data-icon="drive"></span>本机存档</div>
@@ -23,6 +26,7 @@
 <main>
   <header>
     <h1 id="title">总览</h1>
+    <button class="balance" data-page="wallet" title="查看龙门币收支"><i class="coin">L</i><b id="balance"></b><small>龙门币</small></button>
     <button class="user" data-page="settings"><span data-icon="user"></span><b id="name"></b><span data-icon="arrow"></span></button>
   </header>
   <div id="warning" role="alert" hidden></div>
@@ -35,5 +39,6 @@
   <blockquote></blockquote>
   <small></small>
 </dialog>
+<dialog id="order" aria-labelledby="product-title"></dialog>
 </body>
 </html>

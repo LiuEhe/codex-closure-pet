@@ -16,7 +16,10 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
   }
   function snapshot() {
     const state=profile.snapshot()
-    if (!connected()) state.rewards=state.rewards.filter(row=>row.key!=='codex')
+    if (!connected()) {
+      state.rewards=state.rewards.filter(row=>row.key!=='codex')
+      state.shop.income=state.shop.income.filter(row=>row.key!=='codex')
+    }
     return {...state,today:today(),busy:busy(),revision:++revision}
   }
   function refresh() {

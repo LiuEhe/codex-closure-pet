@@ -1,9 +1,13 @@
-'use strict'
+import { artwork } from '/effects/art.js'
+import { market, wallet, mountShop } from './shop.js'
 const api = window.terminal
 const $ = selector => document.querySelector(selector)
 const content = $('#content')
 const paths = {
   box:'M3 7 12 2 21 7 12 12Z M3 7v10l9 5 9-5V7 M12 12v10 M7 5l9 5v4',
+  shop:'M4 11V21H20V11M2 9L5 3H19L22 9Q22 15 17 11Q14 14 12 11Q9 14 7 11Q2 15 2 9ZM9 21V16H15V21',
+  bag:'M4 8H20L21 21H3ZM8 10V6A4 4 0 0 1 16 6V10',
+  wallet:'M20 8V5H5Q2 5 2 8V18Q2 21 5 21H21V8H2M21 12H15V17H21',
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   folder:'M2 6V4h7l3 3h10v13H2z M2 10h20',
   award:'M7 14 5 22l7-4 7 4-2-8 M12 2a7 7 0 1 0 .01 0 M10 9l1.5 1.5L14 8',
@@ -24,7 +28,7 @@ function icon(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`
 }
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
-const names={home:'总览',archive:'陪伴档案',badges:'成就',lines:'台词图鉴',settings:'资料设置'}
+const names={home:'总览',shop:'采购中心',bag:'背包',wallet:'龙门币收支',archive:'陪伴档案',badges:'成就',lines:'台词图鉴',settings:'资料设置'}
 const symbols={'陪伴':'day','互动':'heart','专注':'clock','收藏':'book','隐藏':'star'}
 const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const date = at => new Date(at).toLocaleDateString('zh-CN')
@@ -90,10 +94,10 @@ function home() {
   <button data-page="lines" class="line-link">${icon('book')} 台词图鉴 <small>已收录 ${unlocked(state.lines).length} / ${state.lines.length}</small> ${icon('arrow')}</button>`
 }
 function archive() {
-  return hero()+`<section class="panel"><div class="heading"><h2>陪伴记录</h2><small>初见 ${state.profile.firstSeen || '未记录'}</small></div>
+  return hero()+ (state.shop.items.some(i=>i.slot==='badge'&&i.equipped)?`<div class="honor">${artwork('medal')}采购部纪念徽章</div>`:'') +`<section class="panel"><div class="heading"><h2>陪伴记录</h2><small>初见 ${state.profile.firstSeen || '未记录'}</small></div>
     <p>已陪伴 ${state.profile.days} 天，互动 ${state.profile.touches} 次，其中摸头 ${state.strokes} 次。累计完成 ${state.focus} 轮专注，今天完成 ${state.today.count} 轮。</p>
     <p>信赖只增不减，每天按本地日期重新计算上限。达到上限后，互动和专注仍会计入成就。</p>
-    ${state.rewards.map(r=>`<div class="rule"><b>${r.title}</b><span>每次 +${r.amount}</span><span>每天最多 +${r.cap}</span></div>`).join('')}
+    ${state.rewards.map(r=>`<div class="rule"><b>${r.title}</b><span>${r.key?'每次 +'+r.amount:'按礼物 +3～12'}</span><span>每天最多 +${r.cap}</span></div>`).join('')}
     </section>
     <section class="panel"><h2>等级权益</h2>${state.levels.map((r,i)=>`<div class="tier ${i<state.rank.level?'active':''}">
     ${icon(i<state.rank.level?'check':'lock')}<b>Lv.${i+1} · ${r.title}</b><small>${r.floor} 信赖</small><span>${r.perk}</span></div>`).join('')}</section>`
@@ -103,7 +107,7 @@ function badgePage() {
   return `<div class="heading"><div class="filters">${['全部',...Object.keys(symbols)].map(group=>`<button aria-pressed="${category===group}" data-group="${group}">${group}</button>`).join('')}</div>
   <small>${unlocked(rows).length} / ${rows.length} 已解锁</small></div>
   <div class="badges">${rows.map(b=>`<section class="panel badge ${b.at?'earned':''}">
-    <i>${icon(symbols[b.group])}</i><div><h3>${b.title}</h3>
+    <i>${icon(symbols[b.group])}</i><div><h3>${b.title} <small class="gold">+${b.coins} 币</small></h3>
     <small>${b.at?'已解锁 · '+date(b.at):b.hint || b.current+' / '+b.goal+' '+b.unit}</small>
     ${b.at||b.hint?'':`<progress aria-label="${b.title}" max="${b.goal}" value="${b.current}"></progress>`}
     </div>${b.at?icon('check'):''}</section>`).join('')}</div>`
@@ -139,7 +143,7 @@ function settings() {
 }
 function render() {
   const focused=document.activeElement
-  const selector=focused.id ? '#'+focused.id : ['page','group','favorite','detail','mode','step'].map(k=>
+  const selector=focused.id ? '#'+focused.id : ['page','group','favorite','detail','mode','step','filter','item','more'].map(k=>
     focused.dataset[k]?'[data-'+k+'="'+focused.dataset[k]+'"]':'').find(Boolean)
   const cursor=focused.id==='search'?focused.selectionStart:null
   $('#title').textContent=names[page]
@@ -147,7 +151,7 @@ function render() {
     if (btn.dataset.page===page) btn.setAttribute('aria-current','page')
     else btn.removeAttribute('aria-current')
   }
-  content.innerHTML=({home,archive,badges:badgePage,lines:linePage,settings})[page]()
+  content.innerHTML=({home,archive,badges:badgePage,lines:linePage,settings,shop:()=>market(state.shop),bag:()=>market(state.shop,true),wallet:()=>wallet(state.shop,escapeText)})[page]()
   if(page==='settings') {
     $('#nickname').value=state.profile.name
     $('#birthday').value=state.profile.birthday
@@ -176,14 +180,23 @@ function update(next) {
   const fresh=state && next.unread.filter(id=>!state.unread.includes(id))
   const editing=page==='settings' && (editingProfile || $('#profile')?.matches(':focus-within'))
   state=next
+  state.rewards.push({title:'赠送礼物',amount:1,cap:state.shop.giftCap,earned:state.shop.giftCap-state.shop.remaining})
+  $('#balance').textContent=state.shop.balance.toLocaleString('zh-CN')
   $('#name').textContent=state.profile.name
   $('#warning').hidden=!state.profile.warning
   $('#warning').textContent=state.profile.warning
+  if(state.profile.warning.includes('重试')) {
+    const retry=document.createElement('button')
+    retry.textContent='重试'
+    retry.onclick=()=>command({action:'retry'})
+    $('#warning').append(retry)
+  }
   $('#unread').hidden=!state.unread.length
   $('#unread').textContent=state.unread.length
   if(!editing) render()
   if(fresh?.length && !state.busy) status('新解锁 '+fresh.length+' 项成就')
 }
+mountShop({getState:()=>state,page:()=>page,render,update,status})
 document.addEventListener('click',async e=>{
   const btn=e.target.closest('button')
   if(!btn||!state) return

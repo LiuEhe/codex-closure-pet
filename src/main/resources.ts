@@ -27,12 +27,12 @@ export function registerResources(materialRoot: string) {
     }
     let file: string
     if (url.pathname === '/index.html') file = join(root, 'src', 'renderer', 'index.html')
-    else if (['/terminal/index.html','/terminal/app.js','/terminal/styles.css'].includes(url.pathname)) {
+    else if (['/terminal/index.html','/terminal/app.js','/terminal/shop.js','/terminal/styles.css'].includes(url.pathname)) {
       file=join(root,'src','renderer',url.pathname.slice(1))
     } else if (url.pathname==='/terminal/icon.png') file=join(root,'icon.png')
     else if (url.pathname === '/panel.html' || url.pathname === '/panel.js' || url.pathname === '/timers.js') file = join(root, 'src', 'renderer', url.pathname.slice(1))
     else if (['/dialogue.js', '/dialogue-catalog.js', '/animation/pose.js', '/animation/walk.js', '/interaction/pointer.js',
-      '/animation/gaze.js', '/animation/touch.js', '/effects/particles.js'].includes(url.pathname)) {
+      '/animation/gaze.js', '/animation/touch.js', '/effects/particles.js','/effects/art.js'].includes(url.pathname)) {
       file = join(root, 'build', 'pet', url.pathname.slice(1))
     } else if (url.pathname === '/pet.js') file = join(root, 'assets', 'pet.js')
     else if (assets.test(url.pathname)) {

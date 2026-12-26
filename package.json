@@ -12,7 +12,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node --check assets/pet.js && node --check src/renderer/panel.js && node --check src/renderer/timers.js && node --check src/renderer/terminal/app.js",
+    "build": "tsc -p tsconfig.json && node --check assets/pet.js && node --check src/renderer/panel.js && node --check src/renderer/timers.js && node --check src/renderer/terminal/app.js && node --check src/renderer/terminal/shop.js",
     "start": "npm run build && electron .",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:public": "npm run build && node --test tests/*.test.mjs",
