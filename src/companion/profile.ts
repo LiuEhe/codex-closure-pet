@@ -3,9 +3,10 @@ import { initialProgress, parseProgress, type Progress } from './progress.js'
 import { rank, levels, promotions } from './trust.js'
 import { credit, rules, sources, emptyDay, type Source } from './rewards.js'
 import { entries, byId, sceneNames } from '../pet/dialogue-catalog.js'
-import { join } from 'node:path'
 import { isRecord } from '../main/settings.js'
-import { openStore } from '../storage/store.js'
+import { openPair } from '../storage/pair.js'
+import { emptyWallet, parseWallet, pay, settleBadges, type Wallet } from './wallet.js'
+import { shopView, trade, type Reaction } from './shop.js'
 import type { CompanionEvent } from './events.js'
 
 interface Profile {
@@ -42,7 +43,7 @@ function parse(value: unknown): Profile {
 type State = Profile & { progress:Progress }
 type Event = Extract<CompanionEvent,{kind:'pet.touched'|'pet.dialogueShown'}> |
   {kind:'focus.completed'|'codex.completed'; id:string; at:number}
-export type Celebration = { level?:string; badges:string[] }
+export type Celebration = { level?:string; badges:string[]; reaction?:Reaction }
 
 function parseState(raw: unknown):State {
   if (!isRecord(raw)) throw Error('资料无效')
@@ -58,17 +59,20 @@ function totals(data:State) {
 
 export function createProfile(directory: string, log: (message: string) => void, now = new Date()) {
   let data: State = { name:'博士', birthday:'', days:[], touches:0, greeted:'', progress:initialProgress() }
-  let store: ReturnType<typeof openStore<State>> | undefined
+  let wallet=emptyWallet()
+  let store: ReturnType<typeof openPair<State,Wallet>> | undefined
   let warning = ''
   let revision = 0
   const listeners = new Set<(change:Celebration)=>void>()
   const pending = new Map<string,Event>()
   try {
-    store = openStore(join(directory,'companion.json'), {version:2,parse:parseState,
-      migrations:new Map([[1,raw=>({...parse(raw),progress:initialProgress()})]])})
-    data = store.read() ?? data
+    store = openPair<State,Wallet>(directory,'companion', {version:2,parse:parseState,
+      migrations:new Map([[1,raw=>({...parse(raw),progress:initialProgress()})]])},'economy',{version:1,parse:parseWallet})
+    const [profile,saved]=store.read()
+    data=profile??data
+    wallet=saved??wallet
   } catch {
-    warning = '陪伴记录无法读取，原文件已保留'
+    warning = '陪伴或采购记录无法读取，原件已保留，请检查存档后重启'
     log(warning)
   }
 
@@ -78,8 +82,8 @@ export function createProfile(directory: string, log: (message: string) => void,
   }
 
   // Publish only durable changes. A failed write leaves the previous snapshot intact.
-  function save(next:State, at:number) {
-    if (!store) return false
+  function save(next:State, at:number, funds=structuredClone(wallet), op?:string, reaction?:Reaction) {
+    if (!store || store.blocked()) return false
     const p = next.progress
     const stats = totals(next)
     const earned:string[] = []
@@ -90,16 +94,19 @@ export function createProfile(directory: string, log: (message: string) => void,
       earned.push(badge.title)
     }
     const level = promotions(data.progress.trust,p.trust).at(-1)?.title
-    try { store.save(next) }
+    settleBadges(funds,p.unlocked,at)
+    const changed=!!op || funds.ledger.length!==wallet.ledger.length
+    try { store.save(next,changed?funds:undefined,op) }
     catch {
       if (!warning) log('保存陪伴记录失败')
-      warning='保存失败，请重试'
+      warning=store.blocked()?'交易待恢复，请重试或重启，勿重复下单':'保存失败，请重试'
       emit({badges:[]})
       return false
     }
     data=next
+    if (changed) wallet=funds
     warning=''
-    emit({level,badges:earned})
+    emit({level,badges:earned,reaction})
     return true
   }
 
@@ -113,16 +120,18 @@ export function createProfile(directory: string, log: (message: string) => void,
   }
   function visit(date:Date) {
     const key=localDay(date)
-    if (!store || data.progress.earned[key]?.visit) return false
+    if (!store || store.blocked() || (data.progress.earned[key]?.visit && wallet.days[key]?.earned.visit)) return false
     const next=structuredClone(data)
     meet(next,key)
-    return save(next,date.getTime())
+    const funds=structuredClone(wallet)
+    pay(funds,key,date.getTime(),'visit')
+    return save(next,date.getTime(),funds)
   }
   function view() {
     return { name:data.name, birthday:data.birthday, greeted:data.greeted,
       firstSeen:data.days[0], days:data.days.length, touches:data.touches, warning }
   }
-  function petView() { return {...view(),level:rank(data.progress.trust).level} }
+  function petView() { return {...view(),level:rank(data.progress.trust).level,...wallet.equipped} }
   function edit(input:unknown) {
     if (!store) return view()
     let prefs
@@ -145,12 +154,15 @@ export function createProfile(directory: string, log: (message: string) => void,
     } else if (p.receipts.includes(receipt)) return true
 
     const next=structuredClone(data)
+    const funds=structuredClone(wallet)
     const state=next.progress
     const key=localDay(new Date(event.at))
     if (event.kind === 'pet.dialogueShown') {
       state.collected[event.lineId]=event.at
     } else if (event.kind === 'pet.touched') {
       meet(next,key)
+      pay(funds,key,event.at,'visit')
+      pay(funds,key,event.at,'touch')
       next.touches++
       state.recentTouches.push(event.id)
       if (state.recentTouches.length>512) state.recentTouches.shift()
@@ -161,9 +173,11 @@ export function createProfile(directory: string, log: (message: string) => void,
     } else {
       state.receipts.push(receipt)
       if (event.kind==='focus.completed') state.focus++
-      award(next,key,event.kind==='focus.completed'?'focus':'codex')
+      const source=event.kind==='focus.completed'?'focus':'codex'
+      award(next,key,source)
+      pay(funds,key,event.at,source)
     }
-    if (save(next,event.at)) {
+    if (save(next,event.at,funds)) {
       pending.delete(receipt)
       return true
     }
@@ -178,6 +192,14 @@ export function createProfile(directory: string, log: (message: string) => void,
     save({...structuredClone(data),greeted:day},date.getTime())
   }
   function flush() {
+    if (store?.blocked()) {
+      try { store.recover() } catch { return false }
+      const [saved,funds]=store.read()
+      data=saved!
+      wallet=funds!
+      warning=''
+      emit({badges:[]})
+    }
     for (const [id,event] of pending) {
       if (!record(event)) break
       pending.delete(id)
@@ -187,15 +209,39 @@ export function createProfile(directory: string, log: (message: string) => void,
   function snapshot(date=new Date()) {
     const p=data.progress
     const today=p.earned[localDay(date)] ?? emptyDay()
-    return { revision, profile:view(), rank:rank(p.trust), levels, strokes:p.strokes, focus:p.focus,
+    return { revision, shop:shopView(wallet,localDay(date),rank(p.trust).level), profile:view(), rank:rank(p.trust), levels, strokes:p.strokes, focus:p.focus,
       rewards:sources.map(key=>({key,...rules[key],earned:today[key]})),
       badges:badges(totals(data),p.unlocked), unread:[...p.unread],
       lines:entries.map(({id,scene,text})=>({id,scene:sceneNames[scene],at:p.collected[id],
         text:Object.hasOwn(p.collected,id)?text:undefined, favorite:p.favorites.includes(id)})) }
   }
-  function command(input:unknown):string {
+  function command(input:unknown,date=new Date()):string {
     if (!isRecord(input) || !store) return warning || '无效操作'
     const keys=Object.keys(input).sort().join(',')
+    if (input.action==='retry' && keys==='action') {
+      if (!flush() && !store.blocked() && !pending.size) {
+        if (!visit(date)) save(structuredClone(data),date.getTime())
+      }
+      return warning
+    }
+    if (store.blocked()) return warning
+    if (typeof input.action==='string' && ['buy','gift','equip','unequip'].includes(input.action)) {
+      visit(date)
+      if (warning) return warning
+      const funds=structuredClone(wallet)
+      const next=structuredClone(data)
+      let result
+      try {
+        result=trade(funds,localDay(date),date.getTime(),rank(next.progress.trust).level,input)
+      } catch (error) { return (error as Error).message }
+      if (result.error) {
+        emit({badges:[],reaction:result.reaction})
+        return result.error
+      }
+      next.progress.trust+=result.points??0
+      save(next,date.getTime(),funds,input.op as string,result.reaction)
+      return warning
+    }
     if (input.action==='profile' && keys==='action,birthday,name') return edit(input).warning
     const next=structuredClone(data)
     const p=next.progress
