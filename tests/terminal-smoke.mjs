@@ -145,16 +145,29 @@ export async function terminalSmoke({win,js,until,root,menu,click,signal}) {
     }
   }
   // No seeded entries from the tap, repeat or approval pools.
-  await js('Math.random=()=>0.55; true')
-  win.webContents.send('pet:appearance',{bubble:false})
+  await js(`Math.random=()=>0.55
+    window.stopObservingBubble = window.closurePet.onAppearance(value=>{ window.bubbleEnabled=value.bubble })
+    true`)
+  // Mouse events and IPC use different queues. Confirm the renderer received the
+  // switch before clicking, then verify the tap, visible bubble and saved ID separately.
+  const bubbles=async enabled=>{
+    win.webContents.send('pet:appearance',{bubble:enabled})
+    await until(()=>js('window.bubbleEnabled==='+enabled),'renderer received bubble setting')
+  }
+  await bubbles(false)
   const touches=(await snapshot()).profile.touches
   click()
   await until(async()=> (await snapshot()).profile.touches===touches+1,'disabled bubble still handles tap')
   await pause(170)
   assert.equal(await known(),before,'no collection while disabled')
-  win.webContents.send('pet:appearance',{bubble:true})
+  await bubbles(true)
+  await js('window.stopObservingBubble();true')
   click()
+  await until(async()=> (await snapshot()).profile.touches===touches+2,'visible second tap lands')
+  await until(()=>js('document.getElementById("closure-pet-bubble")?.style.opacity==="1"'),'visible second bubble')
   await until(async()=>await known()===before+1,'only visible click dialogue is collected')
+  const text=await js('document.getElementById("closure-pet-bubble").textContent')
+  assert.ok((await snapshot()).lines.some(line=>line.text===text.replaceAll('\n','')))
   await signal('approval')
   await until(async()=>await known()===before+2,'approval dialogue collected')
   assert.doesNotMatch(JSON.stringify(await snapshot()),/mock-session|private-title|threadId|turnId/)
