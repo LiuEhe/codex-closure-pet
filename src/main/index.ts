@@ -274,7 +274,8 @@ async function start() {
       if (changed) refreshMenu()
     },
     async confirm(version) {
-      const details = ['安装期间桌宠将暂时退出，完成后重新启动。']
+      const details = [mac ? '安装期间桌宠将暂时退出，完成后重新启动。'
+        : '请确认 Windows 的安全提示。安装程序启动后桌宠将退出。请在安装完成页勾选运行桌宠。']
       if (timing.running) details.push('当前计时将暂停，重启后可继续。')
       if (codexMenu.tasks.summary().count || snapshot.activity !== 'IDLE') details.push('Codex 仍有活动任务，期间桌宠可能错过事件。')
       const result = await dialog.showMessageBox({type:'question',title:'桌宠更新',message:'安装 v' + version + ' 并重启桌宠？',

@@ -198,13 +198,20 @@ export class Updates implements UpdateControls {
         else this.show('ready')
         return
       }
-      this.show('installing')
+      this.show('installing', this.options.target === 'win32-x64'
+        ? {message:'正在启动安装程序，请留意 Windows 的安全提示。'} : {})
       this.attempted = pkg.version
       this.save()
       await this.options.install(pkg, path)
     } catch (error) {
       if (this.closed) return
       if (!verified) this.remove(pkg)
+      // A rejected handoff never started the installer. Keep the verified download
+      // ready on the next launch instead of reporting an interrupted installation.
+      if (verified && this.options.target === 'win32-x64') {
+        this.attempted = undefined
+        this.save()
+      }
       this.show('error', {retry:verified ? 'install' : 'download', message:error instanceof UpdateError ? error.message :
         verified ? '安装未完成，请重试或前往发布页。' : '安装包不可用，请重新下载。'})
     } finally { this.pending = undefined }

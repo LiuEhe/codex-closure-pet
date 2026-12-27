@@ -8,11 +8,13 @@ import { releaseFixture } from './update-fixture.mjs'
 
 export async function prepareUpdates(appRoot) {
   const { Updates } = await import(pathToFileURL(join(appRoot,'build/updates/service.js')).href)
+  const { UpdateError } = await import(pathToFileURL(join(appRoot,'build/updates/release.js')).href)
   const fixture = releaseFixture('1.2.3',Buffer.alloc(2*1024*1024,55))
   let state = 'offline'
   let accept = false
   let confirmations = 0
   let installs = 0
+  let cancelAuthorization = process.platform === 'win32'
   let downloads = 0
   let finish
   let notes
@@ -25,6 +27,10 @@ export async function prepareUpdates(appRoot) {
       install:async (pkg, path)=>{
         assert.equal(pkg.version,fixture.version)
         assert.deepEqual(await readFile(path),fixture.bytes)
+        if (cancelAuthorization) {
+          cancelAuthorization = false
+          throw new UpdateError('已取消 Windows 授权，桌宠将继续运行。')
+        }
         installs++
       },
       fetcher:async(url,init)=>{
@@ -137,7 +143,17 @@ export async function prepareUpdates(appRoot) {
     assert.equal(installs,0)
     accept=true
     await click('update-action')
+    if (process.platform === 'win32') {
+      await phase('error')
+      assert.equal(installs,0)
+      assert.match(await evaluate('byId("update-status").textContent'), /已取消 Windows 授权/)
+      assert.equal(await evaluate('byId("update-action").textContent'),'重新安装')
+      assert.equal(JSON.parse(await readFile(join(scratch,'updates.json'),'utf8')).attempted,undefined)
+      await capture('cancelled')
+      await click('update-action')
+    }
     await until(()=>installs===1,'confirmed installation handoff')
+    assert.equal(downloads,priorDownloads)
     assert.equal(JSON.parse(await readFile(join(scratch,'updates.json'),'utf8')).auto,false)
     assert.ok(await win.webContents.executeJavaScript('document.querySelector("#closure-pet-bubble")?.style.opacity!=="1"'))
     console.log('Updates passed: fourth tab, silent checks, cancel, progress, reopen and confirmed handoff')
