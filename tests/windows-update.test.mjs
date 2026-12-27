@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -10,7 +11,7 @@ import { installWindows } from '../build/updates/windows.js'
 
 if (process.platform === 'win32') test('Windows waits for a visible installer launch before allowing the pet to quit', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'pet update test-'))
-  t.after(() => rmSync(dir, {recursive:true, force:true, maxRetries:5}))
+  t.after(() => rm(dir, {recursive:true, force:true, maxRetries:5}))
   const compiler = join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe')
   const helper = join(dir,'Update.exe')
   const installer = join(dir,'Test Installer.exe')
@@ -28,6 +29,7 @@ if (process.platform === 'win32') test('Windows waits for a visible installer la
   compile(installer,`
     class Installer {
       static void Main(string[] args) {
+        System.IO.File.WriteAllText("installer.pid", System.Diagnostics.Process.GetCurrentProcess().Id.ToString());
         System.IO.File.WriteAllLines("arguments.tmp", args);
         System.IO.File.Move("arguments.tmp", "arguments.txt");
         System.Threading.Thread.Sleep(300);
@@ -42,6 +44,16 @@ if (process.platform === 'win32') test('Windows waits for a visible installer la
   const args = join(dir,'arguments.txt')
   for (let i=0; i<100 && !existsSync(args); i++) await wait(20)
   assert.deepEqual(readFileSync(args,'utf8').trim().split(/\r?\n/), ['--updated','/currentuser'])
+  // The helper returns while the installer still owns its working directory.
+  // Wait for that exact process before touching its executable or removing the directory.
+  const pid = Number(readFileSync(join(dir,'installer.pid'),'utf8'))
+  assert.ok(Number.isInteger(pid) && pid > 0)
+  const running = () => {
+    try { process.kill(pid,0); return true }
+    catch (error) { if (error.code === 'ESRCH') return false; throw error }
+  }
+  for (let i=0; i<200 && running(); i++) await wait(25)
+  assert.equal(running(),false,'test installer did not exit')
   await assert.rejects(installWindows(dir,{sha256:'0'.repeat(64)},installer), /校验失败/)
 
   // Exercise the Node side with a stand-in that never asks CI for administrator rights.
