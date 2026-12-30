@@ -1,9 +1,13 @@
+import { mountWork, workPage } from './work.js'
 import { artwork } from '/effects/art.js'
 import { market, wallet, mountShop } from './shop.js'
 const api = window.terminal
 const $ = selector => document.querySelector(selector)
 const content = $('#content')
 const paths = {
+  tasks:'M5 4h14v17H5z M9 2h6v4H9z M8 13l3 3 5-6',
+  note:'M4 3h16v12l-6 6H4z M14 21v-6h6M8 8h8M8 12h4',
+  chart:'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
   box:'M3 7 12 2 21 7 12 12Z M3 7v10l9 5 9-5V7 M12 12v10 M7 5l9 5v4',
   shop:'M4 11V21H20V11M2 9L5 3H19L22 9Q22 15 17 11Q14 14 12 11Q9 14 7 11Q2 15 2 9ZM9 21V16H15V21',
   bag:'M4 8H20L21 21H3ZM8 10V6A4 4 0 0 1 16 6V10',
@@ -28,7 +32,7 @@ function icon(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`
 }
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
-const names={home:'总览',shop:'采购中心',bag:'背包',wallet:'龙门币收支',archive:'陪伴档案',badges:'成就',lines:'台词图鉴',settings:'资料设置'}
+const names={todos:'工作待办',notes:'便签',reports:'工作报告',home:'总览',shop:'采购中心',bag:'背包',wallet:'龙门币收支',archive:'陪伴档案',badges:'成就',lines:'台词图鉴',settings:'资料设置'}
 const symbols={'陪伴':'day','互动':'heart','专注':'clock','收藏':'book','隐藏':'star'}
 const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const date = at => new Date(at).toLocaleDateString('zh-CN')
@@ -163,7 +167,7 @@ function render() {
     if (btn.dataset.page===page) btn.setAttribute('aria-current','page')
     else btn.removeAttribute('aria-current')
   }
-  content.innerHTML=({home,archive,badges:badgePage,lines:linePage,settings,shop:()=>market(state.shop,false,state.prankUntil),bag:()=>market(state.shop,true),wallet:()=>wallet(state.shop,escapeText)})[page]()
+  content.innerHTML=workPage(page,state.work,escapeText,icon)??({home,archive,badges:badgePage,lines:linePage,settings,shop:()=>market(state.shop,false,state.prankUntil),bag:()=>market(state.shop,true),wallet:()=>wallet(state.shop,escapeText)})[page]()
   showCountdown()
   if(page==='settings') {
     $('#nickname').value=state.profile.name
@@ -205,12 +209,14 @@ function update(next) {
     retry.onclick=()=>command({action:'retry'})
     $('#warning').append(retry)
   }
+  $('#digest').hidden=!state.work.unread
   $('#unread').hidden=!state.unread.length
   $('#unread').textContent=state.unread.length
   if(!editing) render()
   if(revealed) status('骗你的啦')
   else if(fresh?.length && !state.busy) status('新解锁 '+fresh.length+' 项成就')
 }
+mountWork({getState:()=>state.work,command,update,status})
 mountShop({getState:()=>state,page:()=>page,render,update,status})
 document.addEventListener('click',async e=>{
   const btn=e.target.closest('button')
@@ -232,6 +238,7 @@ document.addEventListener('click',async e=>{
         await command({action:'prank'})
       }
     }
+    if(page==='reports' && state.work.unread) await command({action:'work.read'})
     if(page==='badges' && state.unread.length) await command({action:'read'})
   } else if(d.group) { category=d.group; render() }
   else if(d.mode) { mode=d.mode; offset=0; render() }

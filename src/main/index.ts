@@ -1,4 +1,5 @@
 import { app, dialog, Menu, Tray, nativeImage, powerMonitor, shell } from 'electron'
+import { createStatistics } from '../productivity/statistics.js'
 import { createProfile } from '../companion/profile.js'
 import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync } from 'node:fs'
 import { Updates } from '../updates/service.js'
@@ -71,10 +72,11 @@ async function start() {
 
   registerResources(materialRoot)
   const profile = createProfile(directory, log)
-  let connected=false
-  const terminal=createTerminal(profile, icon, ()=>timing, ()=>connected,
-    ()=>snapshot.activity!=='IDLE' || !!snapshot.feedback || !!codexMenu.tasks.summary().count, log,
-    prankUntil=>desktop.send('pet:shop',{prankUntil}))
+  const stats=createStatistics(directory,Date.now(),log)
+  let owner:string|undefined
+  function busy():boolean {return snapshot.activity!=='IDLE' || !!snapshot.feedback || !!codexMenu.tasks.summary().count}
+  const terminal=createTerminal(profile, icon, ()=>timing, ()=>owner,busy,log,
+    prankUntil=>desktop.send('pet:shop',{prankUntil}),()=>reminders)
   const desktop = createPetWindow(settings, save, () => snapshot, log, options.has('--canvas'), icon, profile, terminal.open,
     () => void codexMenu.refresh(), () => codexMenu.tasks.summary())
   const { win, send } = desktop
@@ -100,8 +102,8 @@ async function start() {
     () => desktop.openSettings(), state => {
       const quota = state.quota
       desktop.panelSend('panel:quota', {...state, quota: quota && {...quota, owner:undefined}})
-      if (!state.loading && connected!==!!quota?.owner) {
-        connected=!!quota?.owner
+      if (!state.loading && owner!==quota?.owner) {
+        owner=quota?.owner
         terminal.refresh()
       }
       if (state.loading) return
@@ -121,7 +123,7 @@ async function start() {
       recovery = alerts.find(item => item.recovery)
       if (settings.appearance.quotaAlerts && settings.appearance.bubble) send('pet:alert', alerts)
       if (before !== JSON.stringify(history)) save()
-    }, log, profile)
+    }, log, profile,stats)
   const stateTimer = setInterval(publish, 60)
   let tasksRevision = -1
   function syncTasks() {
@@ -209,7 +211,8 @@ async function start() {
     if (item) item.label = label
     tray.setToolTip(next.phase === 'idle' ? 'Codex Closure Pet' : '可露希尔 · ' + label)
   }
-  const reminders = startReminders(directory, desktop, settings, updateTimer, log, profile)
+  const reminders = startReminders(directory, desktop, settings, updateTimer, log, profile,stats,busy,terminal.refresh)
+  terminal.pins()
   desktop.attachReminders(reminders)
   function refreshMenu() {
     const active = timing.phase !== 'idle'

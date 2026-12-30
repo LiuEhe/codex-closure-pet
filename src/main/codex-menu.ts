@@ -1,3 +1,4 @@
+import type { Stats } from '../productivity/statistics.js'
 import { dialog } from 'electron'
 import type { Companion } from '../companion/profile.js'
 import type { MenuItemConstructorOptions } from 'electron'
@@ -13,7 +14,7 @@ import type { Event } from '../bridge/events.js'
 
 export function createCodexMenu(directory: string, resources: string, ingestOutcome: (event: Event) => void,
     openSettings: () => void, showQuota: (state: QuotaState) => void,
-    log: (message: string) => void, profile:Companion) {
+    log: (message: string) => void, profile:Companion, stats:Stats) {
   const lifetime = new AbortController()
   let executable: Promise<string> | undefined
   let connecting = false
@@ -67,7 +68,7 @@ export function createCodexMenu(directory: string, resources: string, ingestOutc
     if ('turn' in event) active.delete(JSON.stringify([event.session, event.turn]))
     ingestOutcome(event)
     if (!stopped) quota.afterTurn()
-  }, log, Date.now(), profile.record)
+  }, log, Date.now(), profile.record, stats.confirm)
 
   function observe(event: Event) {
     tasks.observe(event)

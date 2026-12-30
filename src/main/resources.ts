@@ -30,7 +30,7 @@ export function registerResources(materialRoot: string) {
     if (gift) return new Response(artwork(gift[1]),{headers:{'Content-Type':'image/svg+xml','X-Content-Type-Options':'nosniff'}})
     let file: string
     if (url.pathname === '/index.html') file = join(root, 'src', 'renderer', 'index.html')
-    else if (['/terminal/index.html','/terminal/app.js','/terminal/shop.js','/terminal/styles.css'].includes(url.pathname)) {
+    else if (['/terminal/index.html','/terminal/app.js','/terminal/shop.js','/terminal/work.js','/terminal/pin.html','/terminal/pin.js','/terminal/styles.css'].includes(url.pathname)) {
       file=join(root,'src','renderer',url.pathname.slice(1))
     } else if (url.pathname==='/terminal/icon.png') file=join(root,'icon.png')
     else if (url.pathname === '/panel.html' || url.pathname === '/panel.js' || url.pathname === '/timers.js') file = join(root, 'src', 'renderer', url.pathname.slice(1))

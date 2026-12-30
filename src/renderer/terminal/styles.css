@@ -213,3 +213,70 @@ blockquote{margin:28px 0;font-size:19px;line-height:1.9}
 .prank .goods{opacity:1;background:#302328;border-color:#884b41}
 .prank .display{background-color:#4a2727;background-image:radial-gradient(#ffc38830 1px,transparent 1px),radial-gradient(ellipse,#c6544099,transparent 75%)}
 .prank .display b{background:#ff916d;color:#381708}
+
+/* Work assistant */
+@media(min-width:741px){
+ nav button{height:clamp(32px,5.6vh,45px);margin-bottom:3px}
+ .brand{margin-bottom:20px}
+}
+@media(max-width:740px){
+ nav{display:grid;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr))}
+ nav button{height:32px}
+}
+#digest{color:var(--cyan);font-size:10px}
+.actions,.task,.focus-row,.form-pair,.inline,#weekdays label{display:flex;align-items:center;gap:8px}
+.actions{flex-wrap:wrap;gap:5px}
+.actions button,.focus-row button,.heading button{font-size:13px;padding:6px 9px}
+.actions .primary,.heading .primary,#work-editor .primary{margin:0;background:var(--gold);color:#151923}
+.focus-row{background:linear-gradient(100deg,#213942,var(--card));border-color:#36535c;flex-wrap:wrap}
+.focus-row div,.task>div:first-of-type{flex:1;min-width:110px;overflow-wrap:anywhere}
+.focus-row strong{color:var(--cyan);font-size:26px;letter-spacing:.04em}
+.task{padding:14px 0;gap:14px}
+.task+.task{border-top:1px solid var(--edge)}
+.task-list{padding-block:4px}
+.task .checkmark{border:1.5px solid #78899e;border-radius:5px;padding:0;width:21px;height:21px;flex:none}
+.task .actions{justify-content:end}
+.task small{display:block;margin-top:5px}
+.task .p3,#work-editor [role=alert]{color:#ffae92}
+.task .p2{color:var(--gold)}
+.finished h3{text-decoration:line-through;color:var(--muted)}
+.finished .checkmark{background:var(--cyan);color:#13232c}
+.empty svg{margin:0 auto 16px;width:32px;height:32px;color:var(--cyan)}
+#work-editor label{margin:12px 0}
+#work-editor .inline,#weekdays label{gap:4px}
+#work-editor button{font-size:14px;float:none}
+#work-editor footer{justify-content:end;margin-top:20px}
+#work-editor h2{margin-bottom:16px}
+#work-editor textarea{resize:vertical;padding:12px;border:1px solid #3d495a;background:#151b22;color:inherit;border-radius:6px;font:inherit}
+#work-editor input[type=checkbox]{accent-color:var(--cyan)}
+.form-pair label{min-width:0;flex:1;margin-top:0!important}
+.sheets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr));gap:14px}
+.sheet{border-top:3px solid var(--paper);background:color-mix(in srgb,var(--paper) 9%,var(--card));padding:16px;border-radius:6px;color:#eef2f8;min-width:0}
+.sheet.gold{--paper:#ffd779}.sheet.rose{--paper:#ffabbc}.sheet.blue{--paper:#8abfff}.sheet.mint{--paper:#7bdfba}
+.sheet p,.pinned .sheet{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
+.sheet p{max-height:230px;overflow:auto;min-height:80px}
+.sheets .sheet{display:flex;flex-direction:column}
+.sheet .actions{color:var(--paper);margin-top:auto;padding-top:12px;justify-content:end}
+body.pinned{display:block;height:auto;padding:8px}
+.pinned .sheet+.sheet{margin-top:10px}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.metrics strong{display:block;font-size:19px;overflow-wrap:anywhere}
+.metrics>div:first-child,.trend.cyan{color:var(--cyan)}
+.outcomes{margin-top:14px;padding-top:14px;border-top:1px solid var(--edge)}
+.trend{display:grid;grid-template-columns:55px 3fr repeat(3,1fr);gap:8px;text-align:right;align-items:center;font-size:13px;padding:6px 0}
+.trend:has(>:nth-child(6)){grid-template-columns:55px 3fr repeat(4,1fr)}
+.trend>*{overflow-wrap:anywhere}
+.trend :first-child{text-align:left}
+.trend div{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.trend progress{flex:1;min-width:16px;max-width:calc(100% - 92px)}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center;margin:12px 0}
+.calendar div{display:grid;padding:6px 1px;border-radius:5px;background:#171d25;overflow-wrap:anywhere}
+.calendar .heat1{background:#2a343f}.calendar .heat2{background:#28545c}.calendar .heat3{background:#206f73}.calendar .heat4{background:#105254;box-shadow:inset 0 -4px var(--cyan)}
+.calendar div small{color:inherit;font-size:11px}
+.calendar .today{outline:1px solid var(--gold);color:var(--gold)}
+@media(max-width:840px){
+ .task{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px 12px}
+ .task .actions{grid-column:2}
+ .trend div{display:block}.trend progress{height:4px;margin-bottom:2px;max-width:100%}
+ .metrics strong{font-size:16px}
+}

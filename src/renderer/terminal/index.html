@@ -13,6 +13,9 @@
   <div class="brand"><span data-icon="box"></span><div>采购部终端<small>SUPPLY DEPT.</small></div></div>
   <nav aria-label="采购部">
     <button data-page="home"><span data-icon="grid"></span>总览</button>
+    <button data-page="todos"><span data-icon="tasks"></span>工作待办</button>
+    <button data-page="notes"><span data-icon="note"></span>便签</button>
+    <button data-page="reports"><span data-icon="chart"></span>工作报告<b id="digest" hidden>●</b></button>
     <button data-page="archive"><span data-icon="folder"></span>陪伴档案</button>
     <button data-page="badges"><span data-icon="award"></span>成就 <b id="unread" hidden></b></button>
     <button data-page="lines"><span data-icon="book"></span>台词图鉴</button>
@@ -40,5 +43,6 @@
   <small></small>
 </dialog>
 <dialog id="order" aria-labelledby="product-title"></dialog>
+<dialog id="work-editor" aria-labelledby="work-title"></dialog>
 </body>
 </html>

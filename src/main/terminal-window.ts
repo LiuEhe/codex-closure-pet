@@ -2,13 +2,37 @@ import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type NativeIma
 import { fileURLToPath } from 'node:url'
 import { isRecord } from './settings.js'
 import type { Companion } from '../companion/profile.js'
+import type { startReminders } from './reminders.js'
 import type { TimerView } from './reminders.js'
 
 const url = 'pet://app/terminal/index.html'
 
 export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>TimerView,
-    connected:()=>boolean, busy:()=>boolean, log:(message:string)=>void,
-    notifyPrank:(until:number)=>void) {
+    connected:()=>string|undefined, busy:()=>boolean, log:(message:string)=>void,
+    notifyPrank:(until:number)=>void, reminders:()=>ReturnType<typeof startReminders>) {
+  let pin:BrowserWindow|undefined
+  function pins() {
+    const notes=reminders().work.pinned().map(({text,color})=>({text,color}))
+    if(!notes.length) {pin?.close();return}
+    if(pin && !pin.isDestroyed()) {
+      pin.webContents.send('notes:changed',notes)
+      if(!pin.isVisible()) pin.showInactive()
+      // The default floating level can lose topmost status when shown inactive on Windows.
+      if(process.platform==='win32') pin.setAlwaysOnTop(true,'screen-saver')
+      return
+    }
+    const win=pin=new BrowserWindow({width:290,height:280,minWidth:200,minHeight:120,
+      title:'置顶便签',alwaysOnTop:true,show:false,autoHideMenuBar:true,backgroundColor:'#191e26',icon,
+      webPreferences:{preload:fileURLToPath(new URL('../preload/pin.cjs',import.meta.url)),
+        contextIsolation:true,nodeIntegration:false,sandbox:true}})
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+    win.webContents.on('will-navigate',event=>event.preventDefault())
+    win.webContents.on('will-attach-webview',event=>event.preventDefault())
+    win.once('closed',()=>{if(pin===win) pin=undefined})
+    void win.loadURL('pet://app/terminal/pin.html').then(()=>{
+      if(!win.isDestroyed()) pins()
+    }).catch(()=>{if(!win.isDestroyed()) win.close();log('便签加载失败')})
+  }
   let current:BrowserWindow | undefined
   let revision=0
   let lastMinute=''
@@ -37,7 +61,8 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
       state.rewards=state.rewards.filter(row=>row.key!=='codex')
       state.shop.income=state.shop.income.filter(row=>row.key!=='codex')
     }
-    return {...state,prankUntil,today:today(),busy:busy(),revision:++revision}
+    const work=reminders().work.snapshot(connected(),state.shop.ledger)
+    return {...state,work,prankUntil,today:today(),busy:busy(),revision:++revision}
   }
   function refresh() {
     if (!current || current.isDestroyed() || current.webContents.isLoading()) return
@@ -46,7 +71,8 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
   function clockChanged() {
     if (!current) return
     const {minutes,count}=today()
-    const key=minutes+'-'+count
+    const t=timer()
+    const key=[minutes,count,t.phase,t.running,t.round].join('-')
     if (lastMinute===key) return
     lastMinute=key
     refresh()
@@ -86,7 +112,10 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
       let error:string
       if (isRecord(input) && input.action==='prank' && Object.keys(input).length===1) error=startPrank()
       else if (prankUntil && isRecord(input) && input.action==='buy') error='大涨价期间暂停采购'
-      else error=profile.command(input)
+      else if(isRecord(input)&&typeof input.action==='string'&&/^(work|note|todo)\./.test(input.action)) {
+        error=reminders().workCommand(input)
+        if(!error&&input.action.startsWith('note.')) pins()
+      } else error=profile.command(input)
       return {error,state:snapshot()}
     })
     const unsubscribe=profile.subscribe(refresh)
@@ -108,5 +137,5 @@ export function createTerminal(profile:Companion, icon:NativeImage, timer:()=>Ti
       if (!win.isDestroyed()) win.close()
     })
   }
-  return {open,refresh,clockChanged,close:()=>{clearTimeout(deadline);current?.close()}}
+  return {open,pins,refresh,clockChanged,close:()=>{clearTimeout(deadline);pin?.close();current?.close()}}
 }
