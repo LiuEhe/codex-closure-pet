@@ -21,6 +21,7 @@
 | 视线、摸头与资料 | `npm run test:electron -- --touch --capture --record`，再追加 `--canvas` 单独复测 | 真实面板缩放、镜像、长按、粒子、失去捕获、审批接管和生日校验，查看 `build/touch-*.png` 和 `build/touch-*.webm` |
 | 窗口、拖拽、吸附、坐标换算 | `npm run test:electron -- --drag` | 拖动过程、松开吸附，另做真机穿透和跨屏检查 |
 | 提醒、番茄钟、通知 | `npm run test:electron -- --timers --capture` | 面板、托盘、倒计时、气泡优先级和通知回退 |
+| 工作助手 | `npm run test:electron -- --terminal --work --capture`，另测 `--terminal --work --canvas` 和打包后的 `--first-run --asar --terminal --work` | 检查重复待办、关联与解除专注、独立便签窗口、日周月统计、空列表、长文本和小窗口滚动 |
 | Hook、桥接、App Server、会话状态 | `npm run test:electron -- --codex` | 真实 CLI、临时配置和本地模拟模型联调 |
 | 安装包、首次启动、升级 | 在目标平台执行下文的打包与真机检查 | 内置素材、安装体验和用户数据保留 |
 | 应用内更新 | `npm run test:electron -- --updates --capture` 和[双版本验收](docs/updates.md) | 静默检查、下载取消、进度恢复、签名校验和安装确认 |
@@ -37,6 +38,9 @@
 [`--capture` 的实现](./tests/electron-smoke.mjs) 会保存静态 PNG，无法据此判断连续步态。复核动态问题时，保留复现步骤或录屏时间点，修复后按相同条件重新观看。
 
 ## 面板、提醒与计时
+
+- 打开 `build/terminal-todos.png`、`terminal-editor.png`、`terminal-breaks.png`、`terminal-notes.png`、`terminal-pin.png`、`terminal-reports.png`、`terminal-calendar.png` 和对应的 `terminal-small-*.png`。确认未连接账号时隐藏 Codex 分类，长便签按纯文本显示，置顶窗口关闭后可重开。报告区分未记录和零，热力图月初对齐星期，切换月份不影响今日数据。
+- 待办首次完成才计奖，撤销后原日统计同步修正。删除专注目标不结束计时。检查 `build/snooze.png`，确认提醒记录可延后 5、10 或 30 分钟，同一次投递只能延后一次。锁屏与睡眠不计入陪伴和休息提醒的工作时长。
 
 - 打开本次生成的 `build/panel-preview.png`、`build/walk-*.png` 或 [计时测试](./tests/reminders-smoke.mjs) 生成的 `build/reminders.png`、`build/pomodoro.png`、`build/focus-badge.png` 等相关截图。确认文字清晰，控件无重叠或意外裁切，长内容可滚动查看，必要操作可达。
 - 涉及尺寸和定位时，检查角色缩放 60%、100%、200% 以及屏幕两侧。面板留在工作区，倒计时不挡角色或拦截点击，显示气泡时暂时隐藏。
