@@ -15,6 +15,7 @@ export type Schedule =
 
 export interface Reminder {
   id: string
+  localDue?: string
   text: string
   rule: Schedule
   enabled: boolean
@@ -101,13 +102,16 @@ export function parseReminder(input: unknown, now: number, restore = false): Rem
   if (input.enabled) {
     next = restore && integer(input.next, 1, 253402300799999) ? input.next : nextReminder(rule, now)
   }
-  return { id, text: input.text.trim(), rule, enabled: input.enabled, done: restore && !input.enabled && input.done === true, next }
+  const item:Reminder={ id, text: input.text.trim(), rule, enabled: input.enabled, done: restore && !input.enabled && input.done === true, next }
+  if (restore && id.startsWith('todo:') && typeof input.localDue==='string') item.localDue=input.localDue
+  return item
 }
 
-export function dueReminders(items: Reminder[], now: number) {
+export function dueReminders(items: Reminder[], now: number, onDue?:(item:Reminder)=>void) {
   const due = items.filter(item => item.enabled && item.next !== null && item.next <= now)
     .sort((a, b) => a.next! - b.next!)
   for (const item of due) {
+    onDue?.(item)
     const { rule } = item
     if (rule.kind === 'weekly' || rule.kind === 'daily') {
       item.next = nextReminder(rule, now)

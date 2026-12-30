@@ -89,9 +89,19 @@ function selectedDays(id) {
 }
 
 function renderList(data) {
-  const key = JSON.stringify([data.items, data.unread])
+  const key = JSON.stringify([data.items, data.unread, data.history])
   if (lastSchedule === key) return
   lastSchedule = key
+  byId('recent-notices').hidden = !data.history.length
+  byId('history').replaceChildren(...data.history.map(n=>{
+    const entry=document.createElement('div')
+    const text=document.createElement('p')
+    text.textContent=date.format(n.at)+' · '+n.text
+    entry.append(text)
+    if(n.snoozed) entry.append('已延后')
+    else for(const minutes of [5,10,30]) entry.append(button(minutes+' 分钟',()=>command('snooze',minutes,n.id)))
+    return entry
+  }))
   byId('inbox').hidden = !data.unread.length
   byId('messages').replaceChildren(...data.unread.map(n => {
     const p = document.createElement('p')

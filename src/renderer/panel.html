@@ -64,6 +64,11 @@ nav button[aria-selected=true]{background:#3a3e56;color:#fff;box-shadow:0 1px 3p
 .primary{background:#666fdb;border-color:#828af7;color:white}
 .primary:hover{background:#757eec}
 button:disabled{cursor:default;color:#abb2c9;background:#292c37;border-color:#3d4150}
+#recent-notices{margin-top:10px;font-size:12px;color:#bec6df}
+#recent-notices summary{cursor:pointer}
+#history p{overflow-wrap:anywhere;margin-bottom:4px}
+#history button{font-size:12px;padding:3px 7px;margin-right:5px}
+#history{max-height:160px;overflow:auto;scrollbar-width:thin}
 #timers-error{font-size:12px;color:#ffb291;padding:4px 0}
 #reminders,#timer{color-scheme:dark}
 #reminders input,#timer input,select{background:#151720;color:#f1f2ff;border:1px solid #484c60;border-radius:6px;
@@ -182,6 +187,7 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 <footer><button id="cancel" type="button">取消</button><button class="primary">保存提醒</button></footer>
 </form>
 <div id="schedule"></div>
+<details id="recent-notices" hidden><summary>提醒记录 · 稍后提醒</summary><div id="history"></div></details>
 <section id="drink">
 <header><h2>喝水提醒</h2><button id="water-toggle" aria-label="喝水提醒"></button></header>
 <small id="water-summary"></small>

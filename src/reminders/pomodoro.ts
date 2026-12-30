@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { validId } from '../companion/wallet.js'
 import { isRecord } from '../main/settings.js'
 import { choose } from '../pet/dialogue.js'
 import { integer, minute } from './schedule.js'
@@ -12,6 +14,7 @@ export interface Preferences {
 }
 export interface PomodoroState {
   preferences: Preferences
+  round?: string
   phase: Phase
   duration: number
   remaining: number
@@ -62,10 +65,12 @@ export class Pomodoro {
     if ((phase === 'focus' || phase === 'short' || phase === 'long') &&
         integer(duration, minute, 180 * minute) && integer(remaining, 1, duration)) {
       Object.assign(this.state, { phase, duration, remaining })
+      if(phase==='focus') this.state.round=validId(saved.round)?saved.round:randomUUID()
     }
   }
 
   get running() { return this.deadline !== null }
+  get endsAt() { return this.deadline }
   view() {
     const s = this.state
     const label = { idle: '待开始', focus: '专注', short: '短休', long: '长休' }[s.phase]
@@ -73,20 +78,23 @@ export class Pomodoro {
     return { ...s, time, label, running: this.running }
   }
 
-  private begin(phase: Phase, now: number) {
+  private begin(phase: Phase, now: number, round?:string) {
+    this.state.round=phase==='focus'?round??randomUUID():undefined
     const duration = phase === 'idle' ? 0 : this.state.preferences[phase] * minute
     Object.assign(this.state, { phase, duration, remaining: duration })
     this.deadline = duration ? now + duration : null
   }
 
-  tick(now: number, completed?: (at:number)=>void): Notice | undefined {
+  tick(now: number, completed?: (at:number)=>void, interval?:(start:number,end:number)=>void): Notice | undefined {
     const s = this.state
     if (s.today.day !== midnight(now)) s.today = newDay(now)
     if (this.deadline === null) return
     const previous = this.deadline - s.remaining
     if (s.phase === 'focus') {
+      if(now>previous) interval?.(previous,Math.min(now,this.deadline))
       s.today.elapsed += Math.max(0, Math.min(now, this.deadline) - Math.max(previous, s.today.day))
     }
+    if(now<previous) this.deadline=now+s.remaining
     s.remaining = Math.min(s.duration, Math.max(0, this.deadline - now))
     if (s.remaining > 0) return
     if (s.phase === 'focus') {
@@ -106,10 +114,10 @@ export class Pomodoro {
   }
 
   // The caller settles due transitions before processing a command.
-  command(action: unknown, now: number, value?: unknown) {
+  command(action: unknown, now: number, value?: unknown, round?:string) {
     const s = this.state
     if (action === 'preferences') s.preferences = parsePreferences(value)
-    else if (action === 'start' && s.phase === 'idle') this.begin('focus', now)
+    else if (action === 'start' && s.phase === 'idle') this.begin('focus', now, round)
     else if (action === 'pause' && this.running) this.deadline = null
     else if (action === 'resume' && !this.running && s.phase !== 'idle') this.deadline = now + s.remaining
     else if (action === 'stop' && s.phase === 'focus') this.begin('idle', now)
