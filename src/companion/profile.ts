@@ -42,7 +42,7 @@ function parse(value: unknown): Profile {
 
 type State = Profile & { progress:Progress }
 type Event = Extract<CompanionEvent,{kind:'pet.touched'|'pet.dialogueShown'}> |
-  {kind:'focus.completed'|'codex.completed'; id:string; at:number}
+  {kind:'focus.completed'|'codex.completed'|'todo.completed'; id:string; at:number}
 export type Celebration = { level?:string; badges:string[]; reaction?:Reaction }
 
 function parseState(raw: unknown):State {
@@ -143,7 +143,7 @@ export function createProfile(directory: string, log: (message: string) => void,
 
   function record(event:Event): boolean {
     if (!store || !Number.isSafeInteger(event.at) || event.at<0 || event.at>8.64e15) return false
-    if (!['pet.touched','pet.dialogueShown','focus.completed','codex.completed'].includes(event.kind)) return false
+    if (!['pet.touched','pet.dialogueShown','focus.completed','codex.completed','todo.completed'].includes(event.kind)) return false
     const p = data.progress
     const receipt = event.kind + ':' + event.id
     if (event.kind === 'pet.dialogueShown') {
@@ -173,7 +173,7 @@ export function createProfile(directory: string, log: (message: string) => void,
     } else {
       state.receipts.push(receipt)
       if (event.kind==='focus.completed') state.focus++
-      const source=event.kind==='focus.completed'?'focus':'codex'
+      const source=event.kind==='focus.completed'?'focus':event.kind==='todo.completed'?'todo':'codex'
       award(next,key,source)
       pay(funds,key,event.at,source)
     }

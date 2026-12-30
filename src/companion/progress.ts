@@ -34,7 +34,7 @@ export function parseProgress(p:unknown):Progress {
     if (!/^\d{4}-\d\d-\d\d$/.test(day) || !isRecord(values)) throw Error('结算日期无效')
     const daily = emptyDay()
     for (const key of sources) {
-      const n = values[key]
+      const n = key==='todo' && !Object.hasOwn(values,key) ? 0 : values[key]
       if (!count(n) || n > rules[key].cap) throw Error('每日记录无效')
       daily[key] = n
     }

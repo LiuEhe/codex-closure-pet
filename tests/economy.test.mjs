@@ -34,7 +34,7 @@ test('independent caps, opaque ledger, replay, missed days, and one-time legacy 
     assert.ok(p.record(event))
   }
   const {shop,rank}=state(p)
-  assert.deepEqual(shop.income.map(x=>x.earned),[100,300,50,100])
+  assert.deepEqual(shop.income.map(x=>x.earned),[100,300,50,100,0])
   assert.equal(rank.points,35)
   assert.doesNotMatch(JSON.stringify(shop),/opaque/)
   const badges=state(p).badges.filter(a=>a.at)

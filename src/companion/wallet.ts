@@ -1,3 +1,4 @@
+import { dayKey, validDay } from '../productivity/statistics.js'
 import { randomInt } from 'node:crypto'
 import { isRecord } from '../main/settings.js'
 import { achievements } from './achievements.js'
@@ -8,6 +9,7 @@ export const income = {
   focus:{title:'完成专注',amount:50,cap:300},
   touch:{title:'有效互动',amount:5,cap:50},
   codex:{title:'任务完成',amount:10,cap:100},
+  todo:{title:'完成待办',amount:20,cap:100},
 }
 export type Income=keyof typeof income
 interface Day {
@@ -16,6 +18,7 @@ interface Day {
   earned:Record<Income,number>
 }
 interface Entry {
+  day?:string
   at:number
   kind:Income|'buy'|'achievement'
   label:string
@@ -37,7 +40,7 @@ export function startDay(wallet:Wallet,key:string) {
   if (!wallet.days[key]) {
     const ids=products.map(item=>item.id)
     const offers=Array.from({length:3},()=>ids.splice(randomInt(ids.length),1)[0])
-    wallet.days[key]={offers,gifted:0,earned:{visit:0,focus:0,touch:0,codex:0}}
+    wallet.days[key]={offers,gifted:0,earned:{visit:0,focus:0,touch:0,codex:0,todo:0}}
   }
   return wallet.days[key]
 }
@@ -46,7 +49,7 @@ export function post(wallet:Wallet, at:number, kind:Entry['kind'], label:string,
   const balance=wallet.balance+delta
   if (!Number.isSafeInteger(balance) || balance<0) throw Error('龙门币不足')
   wallet.balance=balance
-  wallet.ledger.push({at,kind,label,delta,balance})
+  wallet.ledger.push({at,day:dayKey(at),kind,label,delta,balance})
 }
 
 export function pay(wallet:Wallet, key:string, at:number, source:Income) {
@@ -75,10 +78,11 @@ export const validId=(id:unknown):id is string=>typeof id==='string' && /^[a-f0-
 const count=(n:unknown,max=Number.MAX_SAFE_INTEGER):n is number=>
   typeof n==='number' && Number.isSafeInteger(n) && n>=0 && n<=max
 
-function validDay(day:unknown) {
+function validAllowance(day:unknown) {
   if (!isRecord(day) || !isRecord(day.earned) || !count(day.gifted,giftCap) ||
       !Array.isArray(day.offers) || day.offers.length!==3 || new Set(day.offers).size!==3 ||
       !day.offers.every(id=>product(id))) return false
+  if (!Object.hasOwn(day.earned,'todo')) day.earned.todo=0
   for (const [key,rule] of Object.entries(income)) if (!count(day.earned[key],rule.cap)) return false
   return true
 }
@@ -88,7 +92,7 @@ export function parseWallet(raw:unknown):Wallet {
       !Array.isArray(raw.operations) || !raw.operations.every(validId) ||
       new Set(raw.operations).size!==raw.operations.length || !Array.isArray(raw.ledger)) throw Error('钱包无效')
   for (const [key,day] of Object.entries(raw.days)) {
-    if (!/^\d{4}-\d\d-\d\d$/.test(key) || !validDay(day)) throw Error('结算日期无效')
+    if (!/^\d{4}-\d\d-\d\d$/.test(key) || !validAllowance(day)) throw Error('结算日期无效')
   }
   for (const [id,n] of Object.entries(raw.stock)) {
     const item=product(id)
@@ -99,7 +103,7 @@ export function parseWallet(raw:unknown):Wallet {
   }
   let balance=0
   for (const row of raw.ledger) {
-    if (!isRecord(row) || !count(row.at,8.64e15) || typeof row.label!=='string' ||
+    if (!isRecord(row) || (row.day!==undefined && !validDay(row.day)) || !count(row.at,8.64e15) || typeof row.label!=='string' ||
         typeof row.kind!=='string' || !(Object.hasOwn(income,row.kind) || ['buy','achievement'].includes(row.kind)) ||
         typeof row.delta!=='number' || !Number.isSafeInteger(row.delta) || !row.delta ||
         (row.kind==='buy')!==(row.delta<0) || !count(row.balance) || row.balance!==balance+row.delta)

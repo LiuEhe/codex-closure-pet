@@ -51,7 +51,7 @@ test('migrate v1 once, no retroactive trust, deduplicate across retries, restart
   const restored=createProfile(dir,assert.fail,now)
   for (const event of events) assert.ok(restored.record(event))
   let state=restored.snapshot(now)
-  assert.deepEqual(state.rewards.map(r=>r.earned),[5,5,20,5])
+  assert.deepEqual(state.rewards.map(r=>r.earned),[5,5,20,5,0])
   assert.deepEqual([state.rank.points,state.strokes,state.focus,state.profile.touches],[35,8,8,26])
   assert.equal(restored.record({kind:'codex.failed',id:'bad',at}),false)
   const later=new Date(2026,11,28)
@@ -60,7 +60,7 @@ test('migrate v1 once, no retroactive trust, deduplicate across retries, restart
   assert.ok(restored.record({kind:'focus.completed',id:'late',at}))
   state=restored.snapshot(later)
   assert.equal(state.rank.points,40)
-  assert.deepEqual(state.rewards.map(r=>r.earned),[5,0,0,0])
+  assert.deepEqual(state.rewards.map(r=>r.earned),[5,0,0,0,0])
   assert.equal(state.focus,9)
 })
 
