@@ -120,10 +120,14 @@ async function smoke() {
       'build/pet/dialogue-catalog.js','build/main/terminal-window.js','build/preload/terminal.cjs',
       'build/companion/shop.js','build/companion/wallet.js','build/companion/inventory.js','build/storage/pair.js',
       'build/pet/effects/art.js','src/renderer/terminal/shop.js',
+      'src/renderer/terminal/work.js','src/renderer/terminal/pin.js','src/renderer/terminal/pin.html',
+      'build/preload/pin.cjs','build/productivity/todos.js','build/productivity/notes.js',
+      'build/productivity/breaks.js','build/productivity/service.js','build/productivity/statistics.js','build/productivity/reports.js',
       'build/companion/achievements.js','build/companion/progress.js','build/companion/trust.js','build/companion/rewards.js',
       'src/renderer/terminal/index.html','src/renderer/terminal/app.js','src/renderer/terminal/styles.css','icon.png',
       'build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js',
-      'src/renderer/panel.html','build/updates/service.js','build/updates/mac.js','build/updates/windows.js']) {
+      'src/renderer/panel.html','src/renderer/timers.js','build/main/reminders.js','build/reminders/service.js',
+      'build/reminders/pomodoro.js','build/reminders/schedule.js','build/updates/service.js','build/updates/mac.js','build/updates/windows.js']) {
       assert.deepEqual(await readFile(join(appRoot,file)),await readFile(join(root,file)),file)
     }
     console.log('Packaged version, plugin, notices, dialogue and settings panel verified. Bundled assets rendered without an import prompt.')

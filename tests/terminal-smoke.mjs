@@ -4,11 +4,26 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { setTimeout as pause } from 'node:timers/promises'
 import { createProfile } from '../build/companion/profile.js'
+import { createStatistics, dayKey } from '../build/productivity/statistics.js'
+import { ReminderService } from '../build/reminders/service.js'
 import { recordPet } from './baseline.mjs'
 import { entries } from '../build/pet/dialogue-catalog.js'
 
 // Synthetic history in the smoke harness's isolated user directory only.
 export function seed(dir) {
+  if(process.argv.includes('--work')) {
+    const date=new Date()
+    date.setDate(date.getDate()-6)
+    const stats=createStatistics(dir,+date,assert.fail)
+    const clock=new ReminderService(join(dir,'reminders.json'),Date.now(),assert.fail)
+    for(const minutes of [15,0,120,63,805,27,0]) {
+      clock.focus[dayKey(+date)]={count:Math.floor(minutes/25),elapsed:minutes*60000}
+      stats.accompany(+date,+date+minutes*60000)
+      date.setDate(date.getDate()+1)
+    }
+    clock.checkpoint(Date.now())
+    stats.flush()
+  }
   const date=new Date()
   date.setDate(date.getDate()-11)
   const p=createProfile(dir,assert.fail,date)
@@ -69,6 +84,12 @@ export async function terminalSmoke({win,js,until,root,menu,click,signal}) {
   assert.ok(await run('window.terminal.command({action:"favorite",id:"L499",value:true}).then(r=>r.error)'))
   assert.ok(await run('window.terminal.command({action:"profile",name:"x",birthday:"",trust:999}).then(r=>r.error)'))
   assert.equal((await snapshot()).rank.points,initial.rank.points)
+  if(process.argv.includes('--work')) {
+    const {workSmoke}=await import('./work-smoke.mjs')
+    await workSmoke({terminal,run,go,capture,snapshot,until,root})
+    terminal.close()
+    return
+  }
   if(process.argv.includes('--prank')) {
     const {prankSmoke}=await import('./shop-smoke.mjs')
     await prankSmoke({win,js,until,root,terminal,run,go,capture,snapshot,signal,open,ready})
