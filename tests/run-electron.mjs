@@ -16,7 +16,8 @@ try {
     for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key]
     env.Path = ''
   }
-  const child = spawn(electron, ['tests/electron-smoke.mjs', ...options], { env, stdio: 'inherit', windowsHide: true })
+  const script = options.includes('--replay') ? 'tests/replay.mjs' : 'tests/electron-smoke.mjs'
+  const child = spawn(electron, [script, ...options], { env, stdio: 'inherit', windowsHide: true })
   const timer = setTimeout(() => child.kill(), 90000)
   try {
     const [exit, signal] = await once(child, 'exit')
@@ -32,7 +33,7 @@ try {
   for (let attempt = 0; attempt < 25 && pids.some(alive); attempt++) await pause(100)
   assert.deepEqual(pids.filter(alive), [], 'Electron did not leave child processes')
   await assert.rejects(access(join(scratch, 'bridge.json')), { code: 'ENOENT' })
-  console.log('Window close released the bridge and Electron processes')
+  console.log('Window closed without residual bridge or Electron processes')
 } finally {
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }

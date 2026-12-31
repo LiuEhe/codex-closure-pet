@@ -58,32 +58,7 @@ export async function baseline({ win, js, signal, until, inspect }) {
   const mode = (await inspect()).mode
   const recording = process.argv.includes('--record')
   assert.equal(mode, process.argv.includes('--canvas') ? 'canvas' : 'gl')
-  const sample = async (name, ms) => {
-    if (recording) return pause(ms)
-    const renderer = () => app.getAppMetrics().find(p => p.pid === win.webContents.getOSProcessId())
-    const start = renderer().cpu.cumulativeCPUUsage
-    const result = await js(`new Promise(resolve => {
-      const start = performance.now(), gaps = []
-      let previous, frames = window.__closurePet.frames
-      function tick(now) {
-        const current = window.__closurePet.frames
-        if (current !== frames) {
-          if (previous !== undefined) gaps.push(now - previous)
-          frames = current
-          previous = now
-        }
-        if (now - start < ${ms}) return requestAnimationFrame(tick)
-        gaps.sort((a,b) => a-b)
-        resolve({ elapsed: Math.round(now-start), intervals: gaps.length,
-          p50: gaps[Math.floor(gaps.length/2)], p95: gaps[Math.floor(gaps.length*0.95)] })
-      }
-      requestAnimationFrame(tick)
-    })`)
-    assert.ok(result.intervals > 0, name + ' must render')
-    const { cpu, memory } = renderer()
-    console.log(mode, name, JSON.stringify({ ...result, p50: +result.p50.toFixed(1), p95: +result.p95.toFixed(1),
-      cpuMs: Math.round((cpu.cumulativeCPUUsage - start) * 1000), workingSetMiB: Math.round(memory.workingSetSize / 1024) }))
-  }
+  const sample = (name,ms) => measure({win,js,mode,recording},name,ms)
   const walking = () => js('window.__closurePet.walking')
   const trigger = async roll => {
     await js(`Math.random = () => ${roll}; window.baselineOffset += 200000`)
@@ -138,4 +113,31 @@ export async function baseline({ win, js, signal, until, inspect }) {
     Math.random = random
     await js('Date.now = window.baselineClock; Math.random = window.baselineRandom; true')
   }
+}
+
+export async function measure({win,js,mode,recording},name,ms) {
+  if (recording) return pause(ms)
+  const renderer = () => app.getAppMetrics().find(p => p.pid === win.webContents.getOSProcessId())
+  const start = renderer().cpu.cumulativeCPUUsage
+  const result = await js(`new Promise(resolve => {
+    const start = performance.now(), gaps = []
+    let previous, frames = window.__closurePet.frames
+    function tick(now) {
+      const current = window.__closurePet.frames
+      if (current !== frames) {
+        if (previous !== undefined) gaps.push(now - previous)
+        frames = current
+        previous = now
+      }
+      if (now - start < ${ms}) return requestAnimationFrame(tick)
+      gaps.sort((a,b) => a-b)
+      resolve({ elapsed: Math.round(now-start), intervals: gaps.length,
+        p50: gaps[Math.floor(gaps.length/2)], p95: gaps[Math.floor(gaps.length*0.95)] })
+    }
+    requestAnimationFrame(tick)
+  })`)
+  assert.ok(result.intervals > 0, name + ' must render')
+  const { cpu, memory } = renderer()
+  console.log(mode, name, JSON.stringify({ ...result, p50: +result.p50.toFixed(1), p95: +result.p95.toFixed(1),
+    cpuMs: Math.round((cpu.cumulativeCPUUsage - start) * 1000), workingSetMiB: Math.round(memory.workingSetSize / 1024) }))
 }

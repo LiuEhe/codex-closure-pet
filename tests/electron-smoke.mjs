@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, screen, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, screen, Tray } from 'electron'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
@@ -47,7 +47,15 @@ if (checkUpdates) {
   runUpdates = await prepareUpdates(appRoot)
 }
 const checkTerminal = process.argv.includes('--terminal')
-if (process.argv.includes('--timers') || checkUpdates || checkTerminal) {
+const checkEnvironment = process.argv.includes('--environment')
+powerMonitor.getSystemIdleTime = () => 0
+powerMonitor.getSystemIdleState = () => 'active'
+if (['--baseline','--upgrade','--companion'].some(flag=>process.argv.includes(flag))) {
+  // Legacy timing scenarios exercise the configured intervals without night multipliers.
+  const {defaultRoutine} = await import('../build/main/routine.js')
+  await writeFile(join(scratch,'settings.json'),JSON.stringify({routine:{...defaultRoutine,enabled:false}}))
+}
+if (process.argv.includes('--timers') || checkUpdates || checkTerminal || checkEnvironment) {
   const setMenu = Tray.prototype.setContextMenu
   Tray.prototype.setContextMenu = function (menu) {
     trayMenu = menu
@@ -115,6 +123,8 @@ async function smoke() {
       assert.deepEqual(await readFile(join(base, file)), await readFile(join(root, file)), file)
     }
     for (const file of ['build/pet/animation/pose.js','build/pet/animation/walk.js','build/pet/interaction/pointer.js',
+      'build/pet/animation/sleep.js','build/main/environment.js','build/main/fullscreen.js','build/main/routine.js',
+      'build/main/settings.js','build/main/window.js','build/main/index.js',
       'build/pet/animation/gaze.js','build/pet/animation/touch.js','build/pet/effects/particles.js',
       'build/companion/profile.js','build/storage/store.js','build/preload/index.cjs','build/preload/panel.cjs',
       'build/pet/dialogue-catalog.js','build/main/terminal-window.js','build/preload/terminal.cjs',
@@ -183,6 +193,13 @@ async function smoke() {
       body: JSON.stringify({ kind, session, turn, tool, sentAt }),
     })
     assert.equal(result.status, 204)
+  }
+  if (checkEnvironment) {
+    const { environmentSmoke } = await import('./environment-smoke.mjs')
+    await environmentSmoke({win,js,until,signal,root,scratch,click,menu:()=>trayMenu,mode:idle.mode})
+    await writeFile(join(scratch, 'processes.json'), JSON.stringify(app.getAppMetrics().map(entry => entry.pid)))
+    win.close()
+    return
   }
   if (process.argv.includes('--baseline') || process.argv.includes('--touch')) {
     const run = process.argv.includes('--touch') ? (await import('./touch-smoke.mjs')).touchSmoke :

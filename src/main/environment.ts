@@ -15,7 +15,7 @@ export interface Environment {
 }
 
 export function startEnvironment(settings: Settings, desktop: Desktop, reminders: Reminders,
-    save: () => void, refreshMenu: () => void, resume: () => void) {
+    save: () => void, refreshMenu: () => void, resume: () => void, foreground = watchForeground) {
   const state = new Modes()
   state.locked = powerMonitor.getSystemIdleState(60) === 'locked'
   state.onBattery = powerMonitor.onBatteryPower
@@ -83,7 +83,7 @@ export function startEnvironment(settings: Settings, desktop: Desktop, reminders
     setStatus('正在检测…')
     const filter = new FullscreenFilter()
     filter.active = state.fullscreen
-    stopProbe = watchForeground(line => {
+    stopProbe = foreground(line => {
       if (closed || desktop.win.isDestroyed()) return
       const display = screen.getDisplayMatching(desktop.win.getBounds())
       const physical = (r: Electron.Rectangle) => process.platform === 'win32' ? screen.dipToScreenRect(null,r) : r
@@ -125,7 +125,8 @@ export function startEnvironment(settings: Settings, desktop: Desktop, reminders
     if (state.suspended) boundary()
     state.suspended = false
     const idleState = powerMonitor.getSystemIdleState(60)
-    if (idleState !== 'unknown') state.locked = idleState === 'locked'
+    // A resume notification can precede unlock. Only unlock-screen releases an existing lock.
+    if (idleState === 'locked') state.locked = true
     state.onBattery = powerMonitor.onBatteryPower
     reminders.resume()
     monitor()
@@ -146,6 +147,7 @@ export function startEnvironment(settings: Settings, desktop: Desktop, reminders
   function close() {
     if (closed) return
     closed = true
+    desktop.win.off('closed',close)
     clearInterval(interval)
     stopProbe?.()
     for (const [name, handler] of Object.entries(listeners)) events.off(name,handler)
