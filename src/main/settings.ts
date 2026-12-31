@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { defaultRoutine, parseRoutine, type Routine } from './routine.js'
 
 export interface PetAppearance {
   mirror: 'auto' | 'always' | 'never'
@@ -27,6 +28,9 @@ export function roundCoordinate(value: number): number {
 }
 
 export interface Settings {
+  routine: Routine
+  quietUntil: number
+  lastLunch?: string
   appearance: PetAppearance
   position?: Point
   alwaysOnTop: boolean
@@ -80,12 +84,16 @@ function parseAlerts(value: unknown): Settings['alerts'] {
 }
 
 export function loadSettings(file: string, log: (message: string) => void): Settings {
-  const settings = { appearance: { ...defaults }, alwaysOnTop: true, autoStart: false }
+  const settings = { appearance: { ...defaults }, alwaysOnTop: true, autoStart: false,
+    routine: { ...defaultRoutine }, quietUntil: 0 }
   try {
     const value: unknown = JSON.parse(readFileSync(file, 'utf8'))
     if (!isRecord(value)) return settings
     return {
       appearance: parseAppearance(value.appearance) ?? settings.appearance,
+      routine: parseRoutine(value.routine) ?? settings.routine,
+      quietUntil: within(value.quietUntil, 0, Number.MAX_SAFE_INTEGER) ? value.quietUntil : 0,
+      lastLunch: typeof value.lastLunch === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.lastLunch) ? value.lastLunch : undefined,
       position: parsePoint(value.position),
       quotaOwner: typeof value.quotaOwner === 'string' && /^[a-f0-9]{64}$/.test(value.quotaOwner) ? value.quotaOwner : undefined,
       alerts: parseAlerts(value.alerts),
