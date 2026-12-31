@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { defaultRoutine, parseRoutine, periodAt, Modes, LoadMonitor } from '../build/main/routine.js'
 import { coversDisplay, FullscreenFilter } from '../build/main/fullscreen.js'
+import { Sleep, eyeTimelines } from '../build/pet/animation/sleep.js'
 
 const at = (h,m=0) => new Date(2026,11,29,h,m)
 test('local day boundaries, custom overnight and daytime sleep and schedule disabled', () => {
@@ -94,4 +95,44 @@ test('sustained aggregate load needs three intervals, respects cooldown and rese
   assert.equal(sample(62),false)
   assert.equal(sample(63,40),false)
   assert.deepEqual([64,65,66,67].map(i=>sample(i,40)),[false,false,true,false])
+})
+
+test('nap and stretch use elapsed time at 15/30/60 FPS, interruption leaves no offsets',()=>{
+  for (const fps of [15,30,60]) {
+    const sleep=new Sleep()
+    const offsets=new Map()
+    const pose={add:(name,...values)=>offsets.set(name,values)}
+    for(let i=0;i<fps;i++) sleep.advance(1/fps,true)
+    assert.ok(Math.abs(sleep.depth - 1/1.8)<1e-6)
+    assert.ok(sleep.speed<1 && sleep.speed>0.27)
+    for(let i=0;i<fps*3;i++) sleep.advance(1/fps,true)
+    assert.ok(sleep.asleep && sleep.eyes>=0.3)
+    sleep.apply(pose)
+    const chest=offsets.get('HM_Chest')[0]
+    for(let i=0;i<fps;i++) sleep.advance(1/fps,true)
+    sleep.apply(pose)
+    assert.ok(Math.abs(chest-offsets.get('HM_Chest')[0])>1)
+    for(let i=0;i<fps*1.5;i++) sleep.advance(1/fps,false)
+    assert.ok(sleep.active && sleep.depth===0)
+    offsets.clear()
+    sleep.apply(pose)
+    assert.ok(offsets.get('HM_L_Arm_Root')[2]<0 && offsets.get('HM_R_Arm_Root')[2]>0)
+    for(let i=0;i<fps*2;i++) sleep.advance(1/fps,false)
+    assert.equal(sleep.active,false)
+    for(const t of [0.4,2,5]) {
+      sleep.advance(t,true)
+      sleep.reset()
+      offsets.clear()
+      sleep.apply(pose)
+      assert.equal(offsets.size,0)
+      assert.equal(sleep.speed,1)
+    }
+  }
+})
+
+test('nap borrows only the eye and mouth tracks, preserving the original arms',()=>{
+  const named=name=>({name})
+  const data={bones:['HM_L_Eyeroot','HM_Neck'].map(named),slots:['HM_R_Eyelash','HM_Mouth1','HM_L_Arm'].map(named)}
+  const tracks=[{boneIndex:0},{boneIndex:1},{slotIndex:0},{slotIndex:1},{slotIndex:2},{}]
+  assert.deepEqual(eyeTimelines(data,tracks),[tracks[0],tracks[2],tracks[3]])
 })

@@ -15,6 +15,8 @@
   var FRAMING = 1.04
   var gestures, walk, pose
   var gaze, touch, zones, particles, face, crown
+  var environment = { period:'off', idleFps:30 }
+  var sleep, closedEyes, eyeTrack, wokeByClick = false
   var SIZE_MIN = 0.6
   var SIZE_MAX = 2.0
   // Interact 前后段的分界（秒）：2.10s = 30fps 第 63 帧，动作回正的中心点。
@@ -351,12 +353,41 @@
   }
 
   // 性能：空闲（只有基础层循环）时降到 30fps，有交互/工作动画时保持 60fps。
-  var FPS_IDLE = 30
   var FPS_ACTIVE = 60
   var frameAcc = 0
 
   function isIdleNow() {
-    return !motion && !layers.overlay && !layers.work && !pet.segment && !pet.pingpong && !drag && !touch.active && !particles.count
+    return !motion && !layers.overlay && !layers.work && !pet.segment && !pet.pingpong && !drag && !touch.active && !particles.count &&
+      (!sleep.active || sleep.asleep)
+  }
+
+  function targetFps() {
+    if (document.hidden || environment.hidden) return 0
+    return isIdleNow() ? sleep.asleep ? 15 : environment.idleFps : FPS_ACTIVE
+  }
+
+  function releaseEyes() {
+    if (!eyeTrack) return
+    pet.state.setEmptyAnimation(1, 0)
+    eyeTrack = null
+  }
+  function interruptSleep() {
+    sleep.reset()
+    releaseEyes()
+  }
+  function updateSleep(dt) {
+    if (!quietIdle() || prankUntil || touch.active || particles.count || drag?.moved) {
+      if (sleep.active) interruptSleep()
+      return
+    }
+    sleep.advance(dt, environment.nap && !wokeByClick && !drag && !bubbleShown)
+    if (!sleep.depth) return releaseEyes()
+    if (!eyeTrack) {
+      gaze.reset()
+      eyeTrack = pet.state.setAnimationWith(1, closedEyes, false)
+      eyeTrack.timeScale = 0
+    }
+    eyeTrack.trackTime = sleep.eyes
   }
 
   function modelPoint(point) {
@@ -393,7 +424,8 @@
     // Restore unkeyed targets before applying Spine. Offsets never accumulate.
     pose.restore()
     if (prankUntil && (!quietIdle() || drag || (timerView?.running && timerView.phase === 'focus'))) stopPrank()
-    pet.state.update(dt)
+    updateSleep(dt)
+    pet.state.update(sleep.active ? dt * sleep.speed : dt)
     // 思考循环：手动推相位（entry.timeScale 已置 0，update 不会自己走）
     if (pet.think && pet.current === 'Special_B') {
       var th = pet.think
@@ -429,7 +461,8 @@
     }
     pet.state.apply(pet.skeleton)
     stepPose(dt)
-    if (quietIdle() && !prankUntil) {
+    if (sleep.active) sleep.apply(pose)
+    else if (quietIdle() && !prankUntil) {
       if (settings.gaze && (pointer || gaze.x || gaze.y || gaze.tilt)) {
         gaze.apply(dt, pose, face, pointer && !drag && pet.pos ? modelPoint(pointer) : null)
       }
@@ -455,14 +488,15 @@
   }
 
   function frame(now) {
+    if (environment.hidden || document.hidden) return stop()
     pet.raf = requestAnimationFrame(frame)
     if (!pet.lastTime) pet.lastTime = now
     var dt = Math.min((now - pet.lastTime) / 1000, 1 / 30)
     pet.lastTime = now
 
-    // 空闲降帧：累积到 1/30 才真正 update+draw 一次（动画速度不变）
+    // Independently throttle drawing, retaining elapsed time for the pose.
     frameAcc += dt
-    var step = 1 / (isIdleNow() ? FPS_IDLE : FPS_ACTIVE)
+    var step = 1 / targetFps()
     if (frameAcc < step - 0.002) return
     dt = frameAcc
     frameAcc = 0
@@ -491,7 +525,7 @@
   }
 
   function start() {
-    if (!document.hidden && !pet.raf) pet.raf = requestAnimationFrame(frame)
+    if (!environment.hidden && !document.hidden && !pet.raf) pet.raf = requestAnimationFrame(frame)
     host.style.opacity = '1'
     phase = 'running'
   }
@@ -508,7 +542,8 @@
   var motion = null
   var motionEpoch = 0
   var nextIdle = 0
-  function scheduleIdle() { nextIdle = Date.now() + (60000 + Math.random() * 120000) / settings.activityRate }
+  function slowdown() { return environment.period === 'night' ? 4 : environment.period === 'late' ? 2 : 1 }
+  function scheduleIdle() { nextIdle = Date.now() + (60000 + Math.random() * 120000) * slowdown() / settings.activityRate }
   function nearPet() {
     if (!pointer || !pet.pos) return false
     var rect = canvas.getBoundingClientRect()
@@ -526,7 +561,8 @@
     scheduleIdle()
   }
   function blocked() {
-    return prankUntil || document.hidden || panelOpen || drag || nearPet() || tasks.count || latestView.activity !== 'IDLE' ||
+    return environment.hidden || environment.paused || environment.away || environment.nap || sleep.active ||
+      prankUntil || document.hidden || panelOpen || drag || nearPet() || tasks.count || latestView.activity !== 'IDLE' ||
       deferredFeedback || (layers.overlay && !pet.segment?.autonomous)
   }
   async function wander() {
@@ -605,6 +641,7 @@
     if (bubbleShown && bubbleOwner === 'chat') hideBubble()
   }
   function pricePrank(until) {
+    if (environment.quiet || sleep.active) return
     if (!until) {
       if (!prankUntil) return
       stopPrank()
@@ -630,13 +667,20 @@
     return {id:line.id, text:line.text.replace(/^博士(?=[，！？、的])/, function () { return profile.name })}
   }
   var lastGreeting = ''
-  function scheduleChat() { nextChat = performance.now() + (15 + Math.random() * 15) * 60000 / settings.chatRate }
+  function scheduleChat() { nextChat = performance.now() + (15 + Math.random() * 15) * 60000 * slowdown() / settings.chatRate }
+  function canChat() {
+    return settings.bubble && !environment.quiet && !blocked() && !bubbleShown && !motion && !pet.segment &&
+      !(timerView?.running && timerView.phase === 'focus')
+  }
+  function greeting(date) {
+    if (environment.period === 'off') return dialogue.greeting(date)
+    return environment.period === 'late' ? 'night' : environment.period
+  }
   function idleChat() {
     var now = performance.now()
     if (now < nextChat) return
     scheduleChat()
-    if (!settings.bubble || blocked() || bubbleShown || motion || pet.segment ||
-        (timerView?.running && timerView.phase === 'focus')) return
+    if (!canChat()) return
     var date = new Date()
     var day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2,'0')).join('-')
     if (profile.birthday === day.slice(5) && profile.greeted !== day) {
@@ -645,13 +689,15 @@
       api.greeted()
       return
     }
-    var greeting = dialogue.greeting(date)
-    var key = date.toDateString() + greeting
-    var scene = lastGreeting !== key ? dialogue.specialDay(date) || greeting
+    var hello = greeting(date)
+    var key = date.toDateString() + hello
+    var scene = lastGreeting !== key ? dialogue.specialDay(date) || hello
       : Math.random() < 0.15 ? 'stretch' : Math.random() < 0.3 ? 'shop' : 'idle'
     var repeat = lastGreeting === key
     lastGreeting = key
-    if (repeat && profile.level >= 3 && Math.random() < 0.2) {
+    if (repeat && environment.period === 'afternoon' && Math.random() < 0.2) {
+      showBubble(profile.name + '，下午茶到啦！最后一块饼干归你。', 5200, 'chat')
+    } else if (repeat && profile.level >= 3 && Math.random() < 0.2) {
       showBubble(profile.name + '，熟客的零件我都留好啦。', 5200, 'chat')
     } else if (!repeat && !dialogue.specialDay(date) && profile.level >= 2 && Math.random() < 0.2) {
       showBubble(profile.name + '，你的专属工位已经准备好了！', 5200, 'chat')
@@ -670,7 +716,7 @@
   // 主进程采样桌面鼠标坐标。窗口穿透时也能在鼠标进入角色像素时恢复命中。
   function updateHit(local) {
     var p = local || pointer
-    var hit = !!(drag || (p && hitTest(p.x, p.y)))
+    var hit = !environment.passthrough && !environment.hidden && !!(drag || (p && hitTest(p.x, p.y)))
     if (hit === lastHit) return
     lastHit = hit
     api.hit(hit)
@@ -694,13 +740,15 @@
     return press
   }
   window.addEventListener('pointerdown', function (event) {
-    if (phase !== 'running' || event.button !== 0 || drag) return
+    if (phase !== 'running' || event.button !== 0 || drag || environment.passthrough || environment.hidden) return
     if (!hitTest(event.clientX, event.clientY)) return
     event.preventDefault()
     cancelMotion()
-    var area = settings.stroke && quietIdle() ? zoneAt(event.clientX, event.clientY) : 'body'
+    var waking = sleep.active
+    if (waking) wokeByClick = true
+    var area = !waking && settings.stroke && quietIdle() ? zoneAt(event.clientX, event.clientY) : 'body'
     drag = { id: event.pointerId, interactionId:crypto.randomUUID(), x: event.screenX, y: event.screenY, moved: false,
-      zone: area, since: performance.now(), lastX: event.clientX, lastPulse: -Infinity }
+      waking: waking, zone: area, since: performance.now(), lastX: event.clientX, lastPulse: -Infinity }
     if (area === 'head') drag.holdTimer = setTimeout(beginStroke, 350)
     document.body.setPointerCapture(event.pointerId)
     api.drag('start', { x: event.clientX, y: event.clientY })
@@ -758,7 +806,7 @@
         showBubble('嘘，给你开通了采购部的秘密频道。', 4000, 'chat')
       }
     }
-    if (press.stroke || press.moved || panelOpen || (bubbleShown && ['notice','quota','codex'].includes(bubbleOwner))) {
+    if (press.waking || press.stroke || press.moved || panelOpen || (bubbleShown && ['notice','quota','codex'].includes(bubbleOwner))) {
       clicks = 0
     } else if (tasks.count || latestView.activity !== 'IDLE') {
       clicks = 0
@@ -787,7 +835,7 @@
   window.addEventListener('blur', cancelDrag)
   document.addEventListener('contextmenu', function (event) {
     event.preventDefault()
-    if (phase === 'running' && hitTest(event.clientX, event.clientY)) api.openSettings()
+    if (phase === 'running' && !environment.passthrough && hitTest(event.clientX, event.clientY)) api.openSettings()
   })
   window.addEventListener('resize', function () { layout() })
   function watchDpi() {
@@ -795,20 +843,26 @@
     query.addEventListener('change', function () { layout(); watchDpi() }, { once: true })
   }
   watchDpi()
-  document.addEventListener('visibilitychange', function () {
+  function visibility() {
     if (phase !== 'running') return
-    if (document.hidden) {
+    if (document.hidden || environment.hidden) {
       if (prankUntil) stopPrank()
+      if (bubbleOwner === 'chat') hideBubble()
+      interruptSleep()
+      clicks = 0
       resetReaction()
       cancelMotion()
       cancelDrag()
       lastHit = false
       stop()
     } else if (!pet.raf) {
+      scheduleChat()
+      scheduleIdle()
       frameAcc = 0
       pet.raf = requestAnimationFrame(frame)
     }
-  })
+  }
+  document.addEventListener('visibilitychange', visibility)
 
 
   // ————————————————————— 音效 —————————————————————
@@ -848,7 +902,7 @@
   }
 
   function playSound(name) {
-    if (!settings.sound) return
+    if (!settings.sound || environment.muted) return
     if (settings.volume <= 0.01) return
     var ctx = audioEnsure()
     if (!ctx) return
@@ -964,7 +1018,7 @@
     var busy = latestView.activity === 'WAITING_APPROVAL' || deferredFeedback ||
       (bubbleShown && (bubbleOwner === 'codex' || bubbleOwner === 'notice')) ||
       (layers.overlay && layers.overlay !== 'Interact' && !noticeAnimation)
-    if (busy || phase !== 'running' || document.hidden || !settings.bubble) {
+    if (busy || phase !== 'running' || document.hidden || environment.hidden || environment.silentTimers || !settings.bubble) {
       api.acknowledge(n.id, false)
       return
     }
@@ -1197,6 +1251,7 @@
 
   var bubbleSequence = 0
   function showBubble(eventText, eventMs, owner, lineId) {
+    if (owner === 'chat' && (environment.quiet || environment.hidden || environment.away)) return
     if (!settings.bubble || (!eventText && bubbleShown && bubbleOwner === 'notice')) return
     if (eventText && typeof eventText === 'object') {
       lineId = eventText.id
@@ -1251,7 +1306,7 @@
   }
 
   function renderFeedback() {
-    if (!deferredFeedback || latestView.activity !== 'IDLE' || drag || layers.overlay || document.hidden) return
+    if (!deferredFeedback || latestView.activity !== 'IDLE' || drag || layers.overlay || document.hidden || environment.hidden) return
     var feedback = deferredFeedback
     deferredFeedback = null
     if (feedback.expiresAt <= Date.now()) return
@@ -1286,12 +1341,46 @@
     if (prior !== 'TALKING' && view.activity === 'TALKING') talkingSince = Date.now()
     displayedActivity = view.activity
     layers.work = view.activity === 'TALKING' ? 'Talk'
-      : view.activity === 'WAITING_APPROVAL' ? 'Special_A'
+      : view.activity === 'WAITING_APPROVAL' ? environment.silentApproval ? null : 'Special_A'
       : view.activity === 'THINKING' || view.activity === 'WORKING' ? 'Special_B' : null
     deferredFeedback = view.feedback?.sequence > lastFeedback ? view.feedback : null
-    if (prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(dialogue.choose('approval'), 3600, 'codex')
+    if (!environment.silentApproval && prior !== view.activity && view.activity === 'WAITING_APPROVAL') showBubble(dialogue.choose('approval'), 3600, 'codex')
     renderFeedback()
     syncAnimation(false)
+  }
+
+  function updateEnvironment(next) {
+    var before = environment
+    environment = next
+    if (!next.nap) wokeByClick = false
+    if (phase !== 'running') return
+    if (before.period !== next.period || before.paused !== next.paused || before.away !== next.away ||
+        before.quiet !== next.quiet || before.nap !== next.nap) {
+      scheduleIdle()
+      scheduleChat()
+    }
+    if (next.passthrough && !before.passthrough) {
+      cancelDrag()
+      resetReaction()
+      lastHit = false
+      pointer = null
+    }
+    if (next.paused || next.nap || next.away) cancelMotion()
+    if (next.quiet || next.away) {
+      if (prankUntil) stopPrank()
+      if (bubbleOwner === 'chat') hideBubble()
+      if (celebrating && noticeAnimation) {
+        celebrating = noticeAnimation = false
+        layers.overlay = pet.segment = null
+        resetReaction()
+        syncAnimation(false)
+      }
+    }
+    if (next.silentApproval !== before.silentApproval && latestView.activity === 'WAITING_APPROVAL') {
+      if (next.silentApproval && bubbleOwner === 'codex') hideBubble()
+      applyView(latestView)
+    }
+    visibility()
   }
 
   function loadScript(src) {
@@ -1325,10 +1414,12 @@
     var graphicsBoot = false
     try {
       // 1) 探测 WebGL：不可用（远程桌面 / 老显卡 / 禁用）就走 canvas 2D 降级
-      var PoseOffsets, smileTimelines, Gaze, Particles
-      ;[dialogue, gestures, walk, { PoseOffsets, smileTimelines }, { Gaze }, zones, { Particles }] = await Promise.all([
+      var PoseOffsets, smileTimelines, Gaze, Particles, Sleep, eyeTimelines
+      ;[dialogue, gestures, walk, { PoseOffsets, smileTimelines }, { Gaze }, zones, { Particles }, { Sleep, eyeTimelines }] = await Promise.all([
         import('/dialogue.js'), import('/interaction/pointer.js'), import('/animation/walk.js'),
-        import('/animation/pose.js'), import('/animation/gaze.js'), import('/animation/touch.js'), import('/effects/particles.js')])
+        import('/animation/pose.js'), import('/animation/gaze.js'), import('/animation/touch.js'), import('/effects/particles.js'),
+        import('/animation/sleep.js')])
+      sleep = new Sleep()
       gaze = new Gaze()
       touch = new zones.Touch()
       particles = new Particles()
@@ -1360,7 +1451,13 @@
       })
       api.onAlert(updateAlerts)
       api.onTasks(function (value) { tasks = value })
+      api.onEnvironment(updateEnvironment)
+      api.onHint(function (hint) {
+        if (phase !== 'running' || !canChat()) return
+        showBubble(hint === 'lunch' ? profile.name + '，午饭时间到啦！' : '处理器忙了好一阵，让它喘口气吧。', 5200, 'chat')
+      })
       var initial = await api.initialize()
+      environment = initial.environment
       profile = initial.profile
       api.onProfile(function (value) {
         var changed = profile.bubble !== value.bubble
@@ -1368,6 +1465,7 @@
         if (changed && bubbleShown) refreshBubble()
       })
       api.onShop(function (event) {
+        if (environment.quiet || environment.away || sleep.active) return
         if (typeof event.prankUntil === 'number') {
           if (phase === 'running') pricePrank(event.prankUntil)
           return
@@ -1386,7 +1484,7 @@
         showBubble(event.text + (event.level ? ' 信赖升级 · ' + event.level : ''), 3600, 'chat')
       })
       api.onLevel(function (title) {
-        if (prankUntil || phase !== 'running' || !quietIdle() || drag || bubbleShown ||
+        if (environment.quiet || environment.away || sleep.active || prankUntil || phase !== 'running' || !quietIdle() || drag || bubbleShown ||
             (timerView?.running && timerView.phase === 'focus')) return
         celebrating = true
         playOverlay('Happy')
@@ -1473,6 +1571,8 @@
       var state = new spine.AnimationState(stateData)
       var happy = data.findAnimation('Happy')
       smile = new spine.Animation('PriceSmile', smileTimelines(data, happy.timelines), happy.duration)
+      var blink = data.findAnimation('Special_B')
+      closedEyes = new spine.Animation('SleepingEyes', eyeTimelines(data, blink.timelines), blink.duration)
       var interact = data.animations.filter(function (a) { return a.name === 'Interact' })[0]
       pet.interactDuration = interact ? interact.duration : 5.93
 
@@ -1517,6 +1617,9 @@
         get particles() { return particles.count },
         get flipped() { return pet.flipped },
         get frames() { return pet.frames },
+        get targetFps() { return targetFps() },
+        get environment() { return { ...environment } },
+        get sleep() { return { active:sleep.active, depth:sleep.depth, asleep:sleep.asleep } },
         get activity() { return latestView.activity },
         get feedback() { return latestView.feedback?.kind },
         get trackTime() { return pet.state.getCurrent(0)?.trackTime },
