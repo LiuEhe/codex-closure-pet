@@ -104,6 +104,39 @@ initialPanel.then(({ appearance: settings }) => {
   api.refresh()
 })
 
+function fullscreenStatus(text) {
+  byId('fullscreen-status').textContent = text
+}
+api.onFullscreen(fullscreenStatus)
+initialPanel.then(({routine, fullscreen}) => {
+  fullscreenStatus(fullscreen)
+  const start = byId('bedtime'), end = byId('wake')
+  start.value = routine.bedtime
+  end.value = routine.wake
+  start.onchange = end.onchange = () => {
+    const valid = start.value && end.value && start.value !== end.value
+    byId('routine-error').textContent = valid ? '' : '请填写两个不同的时间，暂未保存。'
+    if (!valid) return
+    routine.bedtime = start.value
+    routine.wake = end.value
+    api.saveRoutine(routine)
+  }
+  for (const key of ['enabled','lunch','silentApproval','silentTimers','fullscreen','battery','highLoad']) {
+    const button = byId(key === 'enabled' ? 'routine-enabled' : key)
+    function renderToggle() {
+      button.setAttribute('aria-pressed', String(routine[key]))
+      button.textContent = routine[key] ? '开' : '关'
+      if (key === 'enabled') byId('sleep-options').hidden = !routine.enabled
+    }
+    button.onclick = () => {
+      routine[key] = !routine[key]
+      renderToggle()
+      api.saveRoutine(routine)
+    }
+    renderToggle()
+  }
+})
+
 function megabytes(bytes) {
   return (bytes / 1048576).toFixed(1) + ' MB'
 }

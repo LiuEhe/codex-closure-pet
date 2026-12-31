@@ -3,6 +3,8 @@ import type { PetAppearance } from '../main/settings.js'
 
 contextBridge.exposeInMainWorld('settingsPanel', {
   initialize: () => ipcRenderer.invoke('panel:initialize'),
+  saveRoutine: (value: import('../main/routine.js').Routine) => ipcRenderer.send('panel:routine', value),
+  onFullscreen: (cb: (value: string) => void) => { ipcRenderer.on('panel:fullscreen', (_,value) => cb(value)) },
   openTerminal: () => ipcRenderer.send('panel:terminal'),
   saveProfile: (name: string, birthday: string) => ipcRenderer.invoke('panel:profile', {name,birthday}),
   onProfile: (cb: (value: unknown) => void) => { ipcRenderer.on('panel:profile', (_,value) => cb(value)) },

@@ -111,10 +111,14 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 #timer summary{cursor:pointer;color:#cdd2eb;padding:7px 0}
 #terminal{display:flex;width:100%;justify-content:space-between;align-items:center;font-weight:600;color:#ffdf83;background:#35332e;border-color:#665a3d;padding:7px 10px;margin:4px 0}
 #terminal:hover{background:#4e4635}
-#interaction summary{cursor:pointer;color:#ccd2ed;padding:6px 0}
-#interaction[open]{border-block:1px solid #3b3e50;margin:5px 0;padding:3px 0 7px}
-#interaction .row{min-height:36px}
-#interaction small{display:block;line-height:1.6;margin-bottom:6px}
+#pet summary{cursor:pointer;color:#ccd2ed;padding:6px 0}
+#pet details[open]{border-block:1px solid #3b3e50;margin:5px 0;padding:3px 0 7px}
+#pet details .row{min-height:36px}
+#pet details small{display:block;line-height:1.6;margin-bottom:6px}
+#routine input{background:#151720;color:inherit;border:1px solid #484c60;border-radius:6px;font:inherit;padding:4px 6px;height:30px;color-scheme:dark}
+#routine strong{display:block;margin-top:8px;padding:9px 0 4px;border-top:1px solid #3b3e50}
+#routine-error{color:#ffcf9d}
+#fullscreen-status{margin-left:auto}
 #interaction select{width:126px}
 #profile{padding-top:8px;border-top:1px solid #3b3e50;margin-top:7px}
 #profile input{background:#151720;border:1px solid #484c60;border-radius:6px;padding:5px 7px;width:126px;height:30px;cursor:text;color:#fff;font:inherit}
@@ -163,6 +167,25 @@ h2{font-size:14px;margin:0;font-weight:600;color:#eef0ff}
 <label class="row">生日（月-日）<input id="birthday" maxlength="5" placeholder="如 03-15，选填" autocomplete="off"></label>
 <div class="row"><span id="profile-status" role="status"></span><button type="submit" class="primary">保存资料</button></div>
 </form>
+</details>
+<details id="routine">
+<summary>作息与免打扰</summary>
+<div class="row">昼夜作息<button id="routine-enabled" aria-label="昼夜作息"></button></div>
+<div id="sleep-options">
+<label class="row">入睡时间<input id="bedtime" type="time" required></label>
+<label class="row">起床时间<input id="wake" type="time" required></label>
+<small role="alert" id="routine-error"></small>
+<small>按本地时间，可跨夜。睡眠时段空闲 1 分钟后打盹，点击即可唤醒。</small>
+<div class="row">午饭提醒<button id="lunch" aria-label="午饭提醒"></button></div>
+</div>
+<strong>会议与临时安静</strong>
+<small>从托盘开启，暂停搭话、成长提示和音效。</small>
+<div class="row">静默审批提示<button id="silentApproval" aria-label="静默审批提示"></button></div>
+<div class="row">计时提醒仅记未读<button id="silentTimers" aria-label="计时提醒仅记未读"></button></div>
+<strong>显示与性能</strong>
+<div class="row">全屏自动隐藏<span id="fullscreen-status" role="status"></span><button id="fullscreen" aria-label="全屏自动隐藏"></button></div>
+<div class="row">电池供电时节能<button id="battery" aria-label="电池供电时节能"></button></div>
+<div class="row">持续高负载提示<button id="highLoad" aria-label="持续高负载提示"></button></div>
 </details>
 <section>
 <header><strong>Codex 额度</strong><span id="status" role="status">查询中…</span><button id="refresh" aria-label="刷新额度" title="刷新额度">↻</button></header>

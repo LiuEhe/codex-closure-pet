@@ -10,6 +10,8 @@ function listen<T>(channel: string, callback: (value: T) => void) {
 
 contextBridge.exposeInMainWorld('closurePet', {
   initialize: () => ipcRenderer.invoke('pet:initialize'),
+  onEnvironment: (cb: (value: import('../main/routine.js').EnvironmentView) => void) => listen('pet:environment', cb),
+  onHint: (cb: (value: 'load' | 'lunch') => void) => listen('pet:hint', cb),
   lineShown: (id:string) => ipcRenderer.send('pet:line', id),
   onShop: (callback:(value:unknown)=>void) => listen('pet:shop',callback),
   onLevel: (callback:(title:string)=>void) => listen('pet:level',callback),

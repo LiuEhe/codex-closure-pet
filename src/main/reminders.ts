@@ -1,7 +1,7 @@
 import { createWork } from '../productivity/service.js'
 import type { Stats } from '../productivity/statistics.js'
 import type { Companion } from '../companion/profile.js'
-import { Notification, powerMonitor } from 'electron'
+import { Notification } from 'electron'
 import { join } from 'node:path'
 import type { Settings } from './settings.js'
 import type { createPetWindow } from './window.js'
@@ -14,13 +14,10 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
   const service = new ReminderService(join(directory, 'reminders.json'), Date.now(), log, profile.record)
   const work=createWork(directory,service,stats,profile,log)
   let workRevision=-1
-  let locked=powerMonitor.getSystemIdleState(60)==='locked'
-  function sample(now:number) {
-    work.tick(now,powerMonitor.getSystemIdleTime()*1000,locked||suspended,busy())
+  function sample(now:number, idleSeconds:number, blocked:boolean) {
+    work.tick(now,idleSeconds*1000,blocked,busy() || !!desktop.environment?.quiet)
     if(workRevision!==work.revision) {workRevision=work.revision; refresh()}
   }
-  function lock() { sample(Date.now()); locked=true; stats.flush() }
-  function unlock() { sample(Date.now()); locked=false }
   let revision = -1
   let lastTime = ''
   let suspended = false
@@ -54,6 +51,7 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
   }
   function fallback(n: Delivery) {
     if (sending !== n || native) return
+    if (desktop.environment?.silentTimers) return complete(n,'unread')
     clearTimeout(timeout)
     try {
       if (!Notification.isSupported()) return complete(n, 'unread')
@@ -71,14 +69,14 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
     const notice = service.pending(now)
     if (!notice) return
     sending = notice
+    if (desktop.environment?.silentTimers) return complete(notice,'unread')
     if (!settings.appearance.bubble || desktop.win.isDestroyed() || !desktop.win.isVisible()) return fallback(notice)
     desktop.send('pet:notice', notice)
     timeout = setTimeout(() => fallback(notice), 1200)
   }
-  function tick() {
+  function tick(now:number, idleSeconds:number, locked:boolean) {
     if (suspended) return
-    const now = Date.now()
-    sample(now)
+    sample(now,idleSeconds,locked)
     service.tick(now)
     publish()
     deliver(now)
@@ -93,7 +91,6 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
     }
   }
   function suspend() {
-    sample(Date.now())
     stats.flush()
     suspended = true
     clearTimeout(timeout)
@@ -102,19 +99,16 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
     service.suspend(Date.now())
   }
   function resume() {
-    sample(Date.now())
     suspended = false
     service.resume(Date.now())
-    tick()
   }
-  const interval = setInterval(tick, 500)
   desktop.win.webContents.on('did-finish-load', () => publish(true))
-  powerMonitor.on('lock-screen',lock)
-  powerMonitor.on('unlock-screen',unlock)
-  powerMonitor.on('suspend', suspend)
-  powerMonitor.on('resume', resume)
   return {
-    command,work,
+    command,work,tick,suspend,resume,
+    boundary(now:number,idleSeconds:number,blocked:boolean) {
+      sample(now,idleSeconds,blocked)
+      stats.flush()
+    },
     workCommand(input:Record<string,unknown>) {
       const error=work.command(input)
       publish()
@@ -127,13 +121,6 @@ export function startReminders(directory: string, desktop: ReturnType<typeof cre
       if (shown) complete(sending, 'bubble')
       else fallback(sending)
     },
-    close() {
-      clearInterval(interval)
-      powerMonitor.off('lock-screen',lock)
-      powerMonitor.off('unlock-screen',unlock)
-      powerMonitor.off('suspend', suspend)
-      powerMonitor.off('resume', resume)
-      suspend()
-    },
+    close: suspend,
   }
 }

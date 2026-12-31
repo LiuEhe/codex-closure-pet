@@ -9,6 +9,8 @@ import { initialPanelHeight, panelBounds, walkDistance } from './placement.js'
 import type { startReminders } from './reminders.js'
 import { page, settingsPage } from './resources.js'
 import type { UpdateControls } from './update-view.js'
+import type { EnvironmentView } from './routine.js'
+import type { Environment } from './environment.js'
 
 export function createPetWindow(settings: Settings, save: () => void, view: () => PetView,
     log: (message: string) => void, forceCanvas: boolean, icon: NativeImage,
@@ -62,6 +64,9 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   win.webContents.session.setPermissionCheckHandler(() => false)
 
   let ready = false
+  let canShow = false
+  let environment: EnvironmentView | undefined
+  let controls: Environment | undefined
   let capturing = false
   let hit = false
   let ignored: boolean | undefined
@@ -90,12 +95,11 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   function openSettings(target: Tab = 'pet') {
     tab = target
     if (win.isDestroyed()) return
-    win.showInactive()
     if (panel) { panel.focus(); panelSend('panel:tab', tab); if (tab === 'pet') refreshQuota(); return }
     walk = undefined
     send('pet:panel', true)
     const popup = new BrowserWindow({
-      parent: win, title: '桌宠设置', show: false, frame: false, transparent: true, hasShadow: false,
+      parent: win.isVisible() ? win : undefined, title: '桌宠设置', show: false, frame: false, transparent: true, hasShadow: false,
       skipTaskbar: true, resizable: false, maximizable: false, fullscreenable: false,
       alwaysOnTop: settings.alwaysOnTop,
       webPreferences: { preload: fileURLToPath(new URL('../preload/panel.cjs', import.meta.url)),
@@ -118,7 +122,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   }
 
   function ignore() {
-    const value = !capturing && !hit
+    const value = !!environment?.passthrough || (!capturing && !hit)
     if (value === ignored) return
     win.setIgnoreMouseEvents(value, { forward: true })
     ignored = value
@@ -182,7 +186,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   win.on('move', refreshBounds)
   win.on('resize', refreshBounds)
   function samplePointer() {
-    if (!ready || !win.isVisible()) return
+    if (!ready || !win.isVisible() || environment?.passthrough) return
     const cursor = screen.getCursorScreenPoint()
     const { x, y, width, height } = cachedBounds
     const next = cursor.x >= x && cursor.y >= y && cursor.x < x + width && cursor.y < y + height
@@ -244,7 +248,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     if (!trusted(event)) throw new Error('Invalid renderer')
     ready = true
     previousPointer = null
-    return { appearance: settings.appearance, left: leftSide(), view: view(), tasks: summary(), timer: reminders?.snapshot().pomodoro, profile: profile.petView() }
+    return { appearance: settings.appearance, environment, left: leftSide(), view: view(), tasks: summary(), timer: reminders?.snapshot().pomodoro, profile: profile.petView() }
   })
   let previous=profile.petView()
   const unsubscribe=profile.subscribe(change=>{
@@ -255,7 +259,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     }
     previous=next
     panelSend('panel:profile',next)
-    if (!win.isVisible() || view().activity!=='IDLE') return
+    if (!win.isVisible() || environment?.quiet || view().activity!=='IDLE') return
     if (change.reaction) send('pet:shop',{...change.reaction,level:change.level})
     else if (change.level) send('pet:level',change.level)
   })
@@ -273,12 +277,13 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   })
   listen('pet:greeted', () => profile.greet(new Date()))
   listen('pet:hit', (value) => {
-    if (typeof value !== 'boolean' || !win.isVisible()) return
+    if (typeof value !== 'boolean' || !win.isVisible() || environment?.passthrough) return
     hit = value
     ignore()
   })
   ipcMain.handle('pet:walk', event => {
-    if (!trusted(event) || !settings.appearance.walk || panel || capturing || snapTimer || hit ||
+    if (!trusted(event) || !settings.appearance.walk || environment?.paused || environment?.nap || environment?.away ||
+        panel || capturing || snapTimer || hit ||
         !win.isVisible() || view().activity !== 'IDLE') return
     const bounds = win.getBounds()
     const area = screen.getDisplayMatching(bounds).workArea
@@ -314,13 +319,15 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   })
   ipcMain.handle('panel:initialize', event => {
     if (!trustedPanel(event)) throw new Error('Invalid renderer')
-    return { appearance: settings.appearance, tab, timers: reminders?.snapshot(), updates: updates?.view(), profile: profile.view() }
+    return { appearance: settings.appearance, routine: settings.routine, fullscreen: controls?.status,
+      tab, timers: reminders?.snapshot(), updates: updates?.view(), profile: profile.view() }
   })
   ipcMain.handle('panel:profile', (event,input) => {
     if (!trustedPanel(event)) throw new Error('Invalid renderer')
     return profile.edit(input)
   })
   listen('panel:update', action => updates?.command(action))
+  listen('panel:routine', value => controls?.configure(value))
   listen('panel:terminal',()=>{ panel?.close(); openTerminal() })
   listen('panel:close', () => panel?.close())
   listen('panel:refresh', refreshQuota)
@@ -342,7 +349,7 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     send('pet:mirror', leftSide())
   })
   listen('pet:drag', (input) => {
-    if (!win.isVisible() || !isRecord(input)) return
+    if (!win.isVisible() || environment?.passthrough || !isRecord(input)) return
     const { phase } = input
     if (phase === 'start' && !ignored && !capturing) {
       const anchor = parsePoint(input.anchor)
@@ -390,18 +397,37 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
     fallback = true
     load()
   })
-  win.on('hide', () => {
-    panel?.close()
+  function cancelInput() {
     walk = undefined
-    send('pet:cancel-motion')
-    if (capturing) finishDrag(false)
+    capturing = moved = false
+    offset = undefined
     stopSnap()
     hit = false
     previousPointer = null
+    send('pet:cancel-motion')
     send('pet:pointer', null)
     ignore()
+  }
+  function setEnvironment(next: EnvironmentView) {
+    const prior = environment
+    environment = next
+    if (win.isDestroyed()) return
+    send('pet:environment', next)
+    if (next.hidden && !prior?.hidden || next.passthrough && !prior?.passthrough) cancelInput()
+    if (next.passthrough !== prior?.passthrough) ignore()
+    if (canShow && next.hidden !== prior?.hidden) {
+      if (next.hidden) win.hide()
+      else win.showInactive()
+    }
+  }
+  win.on('hide', () => {
+    panel?.close()
+    if (!environment?.hidden) cancelInput()
   })
-  win.once('ready-to-show', () => win.showInactive())
+  win.once('ready-to-show', () => {
+    canShow = true
+    if (!environment?.hidden) win.showInactive()
+  })
   win.on('close', () => panel?.close())
   win.once('closed', () => {
     unsubscribe()
@@ -416,5 +442,8 @@ export function createPetWindow(settings: Settings, save: () => void, view: () =
   load()
   function attachReminders(service: NonNullable<typeof reminders>) { reminders = service }
   function attachUpdates(service: UpdateControls) { updates = service }
-  return { win, send, openSettings, panelSend, attachReminders, attachUpdates }
+  return { win, send, openSettings, panelSend, attachReminders, attachUpdates, setEnvironment,
+    get environment() { return environment },
+    attachEnvironment(value: Environment) { controls = value },
+  }
 }

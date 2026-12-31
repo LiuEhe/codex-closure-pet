@@ -1,4 +1,5 @@
-import { app, dialog, Menu, Tray, nativeImage, powerMonitor, shell } from 'electron'
+import { app, dialog, Menu, Tray, nativeImage, shell } from 'electron'
+import { startEnvironment } from './environment.js'
 import { createStatistics } from '../productivity/statistics.js'
 import { createProfile } from '../companion/profile.js'
 import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync } from 'node:fs'
@@ -186,7 +187,7 @@ async function start() {
 
   const tray = new Tray(mac ? nativeImage.createFromBuffer(icon.resize({ width: 36, height: 36 }).toPNG(), { scaleFactor: 2 }) : icon)
   tray.setToolTip('Codex Closure Pet')
-  function show() { if (!win.isDestroyed()) win.showInactive() }
+  function show() { environment.show(true) }
   function configureLogin() {
     if (!app.isPackaged) return
     try { app.setLoginItemSettings(mac ? { openAtLogin: settings.autoStart }
@@ -214,13 +215,16 @@ async function start() {
   const reminders = startReminders(directory, desktop, settings, updateTimer, log, profile,stats,busy,terminal.refresh)
   terminal.pins()
   desktop.attachReminders(reminders)
+  const environment = startEnvironment(settings, desktop, reminders, save, refreshMenu, resume)
+  desktop.attachEnvironment(environment)
   function refreshMenu() {
     const active = timing.phase !== 'idle'
     const action = !active ? 'start' : timing.running ? 'pause' : 'resume'
     const stop = timing.phase === 'focus' ? 'stop' : 'skip'
     menu = Menu.buildFromTemplate([
       { label: '显示桌宠', click: show },
-      { label: '隐藏桌宠', click: () => win.hide() },
+      { label: '隐藏桌宠', click: () => environment.show(false) },
+      ...environment.entries(),
       { id:'terminal', label:'采购部终端', click:terminal.open },
       { label: '桌宠设置', click: () => desktop.openSettings() },
       { label: '提醒管理', click: () => desktop.openSettings('reminders') },
@@ -299,7 +303,6 @@ async function start() {
   updateState = updates.view()
   if (updateState.version) refreshMenu()
   updates.start()
-  powerMonitor.on('resume', resume)
   win.once('closed',terminal.close)
   tray.on('double-click', show)
   app.on('second-instance', show)
@@ -312,10 +315,9 @@ async function start() {
     clearInterval(taskTimer)
     clearInterval(dayTimer)
     profile.flush()
-    powerMonitor.off('resume', resume)
+    environment.close()
     clearTimeout(demoTimer)
     clearTimeout(retry)
-    reminders.close()
     codexMenu.close()
     closeBridge?.()
     if (saveTimer) flush()
