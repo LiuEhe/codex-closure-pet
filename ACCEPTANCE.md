@@ -14,6 +14,7 @@
 | 步态与性能基准 | `npm run test:electron -- --baseline` 和 `npm run test:electron -- --baseline --canvas` | 记录同一场景的帧间隔、渲染进程 CPU 时间与工作集。另加 `--record` 生成[动作回放](doc/plan/baseline.md)，录制时不计性能 |
 | 自主行走、设置面板、额度、回复短播 | `npm run test:electron -- --upgrade --capture` | 双向移动、打断、缩放、额度和短播时序 |
 | 本地陪伴与提醒优先级 | `npm run test:electron -- --companion` | 模拟跨时段、专注静默、工作中跳过、生日问候和额度打断 |
+| 作息、免打扰与节能 | `npm run test:electron -- --environment`，另测 `--environment --canvas`。另加 `--capture --record` 单独录制 | 系统空闲、唤醒伸展、工作接管、静默审批与计时、锁屏和全屏叠加、穿透、订阅回收。打包后检查 `--first-run --asar --environment` |
 | 采购部终端与成长 | `npm run test:electron -- --terminal --level --capture --record` | 临时历史、双入口、重复开关、小窗口、资料同步、收藏、气泡可见性和升级反馈。查看 `build/terminal-*.png` 和 `build/terminal-level.webm` |
 | 采购与收礼 | `npm run test:electron -- --terminal --shop --capture --record`，再单独测 `--terminal --shop --canvas` | 查看 `build/terminal-shop.png`、`terminal-bag.png`、`terminal-wallet.png`、`terminal-partial.png`、`shop-*.png` 和 `shop-gifts.webm`。检查特惠、重复点击、装备、赠礼上限与审批打断 |
 | 大涨价彩蛋 | `npm run test:electron -- --terminal --shop --prank --capture --record`，另测 `--terminal --prank --canvas` | 真实等待 15 秒，检查原版闭眼微笑、待机复位、九件标价、拒绝扣款、重开倒计时、原价恢复、玩笑回应与审批接管。复核 `build/terminal-prank.png`、`build/prank-smile.png`、`build/prank-late.png`、`build/prank-reveal.png`、`build/prank-interrupt.png` 和 `build/prank.webm` |
@@ -65,6 +66,10 @@
 - CLI 联调未覆盖 Desktop 真实投递。涉及 Desktop 时，在已信任插件的新本地会话中实测工具调用、完成和中断，记录客户端版本与结果。
 
 ## 性能与稳定性
+
+用 `node tests/run-electron.mjs --replay` 回放本次 `build/environment-gl.webm`，加 `--canvas` 查看 Canvas 录像。观察进入、完整呼吸循环、唤醒伸展、再次入睡和工作打断，检查闭眼和手臂是否复位。核对 `build/environment-*-review-*.png` 连续帧、`build/environment-gl.png` 设置页与 `nap-*.png`、`stretch-*.png` 姿势。录制和回放不用于测量性能。
+
+单独检查全屏自动隐藏默认关闭。双平台真机分别测试普通最大化、同屏全屏、其他屏全屏、切换应用、锁屏解锁以及手动隐藏叠加。确认退出全屏不改写位置或解除手动隐藏，取消穿透后恢复像素命中。切换电源后检查待机帧率，隐藏时帧数停止增长，提醒和工作仍能送达，系统睡眠时番茄钟暂停。
 
 涉及渲染、事件频率、定时器或进程生命周期时，在同一设备、缩放和渲染模式下重复相同场景，对比改动前后的表现。记录观察时长及相关指标，例如帧间隔、CPU、内存或事件响应耗时。检查重复开关面板、隐藏再显示、退出后有无持续卡顿、资源持续增长或残留进程。可复现的退化需定位并复测。没有可比基线时注明限制，避免宣称性能提升。
 

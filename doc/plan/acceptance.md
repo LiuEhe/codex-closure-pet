@@ -36,6 +36,7 @@
 | `npm run test:electron -- --drag` | 拖动和吸附 |
 | `npm run test:electron -- --upgrade --capture` | 行走、面板、额度、回复短播及静态截图 |
 | `npm run test:electron -- --companion` | 本地台词、专注静默、生日和打断 |
+| `npm run test:electron -- --environment` | 低帧率采样、打盹打断、免打扰、锁屏与全屏叠加。另测 `--canvas`，加 `--capture --record` 单独录制，见[回放说明](../../ACCEPTANCE.md#性能与稳定性) |
 | `npm run test:electron -- --terminal --shop --capture --record` | 采购、背包、收支、两种装饰效果和收礼打断。另测 `--terminal --shop --canvas` 与打包后的 `--first-run --asar --terminal --shop` |
 | `npm run test:electron -- --terminal --level --capture --record` | 采购部终端、信赖升级与收藏。打包后另测 `--first-run --asar --terminal` |
 | `npm run test:electron -- --timers --capture` | 提醒、番茄钟、通知回退和截图 |
@@ -57,7 +58,7 @@
 | [v1.4](02-companion.md) | [成就与迁移](../../tests/achievements.test.mjs)、[台词](../../tests/collection.test.mjs)、[事件结算](../../tests/rewards.test.mjs)、[终端](../../tests/terminal-smoke.mjs) | 跨日、信赖封顶、收藏迁移、终端焦点与重复开关 |
 | [v1.5](03-shop.md) | `economy.test.mjs` | 快速双击、过期报价、负值、重复赠礼、断电恢复、装备与收礼动画 |
 | [v1.6](04-productivity.md) | [工作助手](../../tests/productivity.test.mjs)、[统计](../../tests/statistics.test.mjs)、[终端实测](../../tests/work-smoke.mjs) | 重复待办、跨午夜计时、延迟确认、账号隔离、图表和通知回退 |
-| [v1.7](05-environment.md) | `environment.test.mjs` | 锁屏、唤醒、全屏与手动隐藏叠加、会议、节能、打盹退出 |
+| [v1.7](05-environment.md) | [环境策略与打盹](../../tests/environment.test.mjs)、[桌宠实测](../../tests/environment-smoke.mjs) | 锁屏、唤醒、全屏与手动隐藏叠加、会议、节能、打盹退出 |
 | [v1.8](06-customization.md) | 扩展迁移、台词、成就与陪伴用例 | 备份轮换、隐私、恢复、经典模式、纪念日与快捷键冲突 |
 
 ## 每期交付记录模板
