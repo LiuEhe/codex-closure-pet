@@ -125,6 +125,7 @@ async function smoke() {
       'build/productivity/breaks.js','build/productivity/service.js','build/productivity/statistics.js','build/productivity/reports.js',
       'build/companion/achievements.js','build/companion/progress.js','build/companion/trust.js','build/companion/rewards.js',
       'src/renderer/terminal/index.html','src/renderer/terminal/app.js','src/renderer/terminal/styles.css','icon.png',
+      'build/codex/app-server.js','build/codex/integration.js',
       'build/pet/dialogue.js','build/main/task-book.js','assets/pet.js','src/renderer/panel.js',
       'src/renderer/panel.html','src/renderer/timers.js','build/main/reminders.js','build/reminders/service.js',
       'build/reminders/pomodoro.js','build/reminders/schedule.js','build/updates/service.js','build/updates/mac.js','build/updates/windows.js']) {

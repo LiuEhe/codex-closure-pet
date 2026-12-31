@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, type ExecFileException } from 'node:child_process'
 import { constants } from 'node:fs'
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -56,11 +56,21 @@ export async function installCodexIntegration(executable: string, resources: str
   }
 
   const options = { cwd: directory, windowsHide: true, timeout: 15000, maxBuffer: 128 * 1024, signal }
+  let stage = '注册本地插件市场'
   try {
     await exec(executable, ['plugin', 'marketplace', 'add', marketplace], options)
+    stage = '安装桌宠插件'
     await exec(executable, ['plugin', 'add', pluginId], options)
-  } catch {
-    throw new Error('Codex 安装本地插件失败。请检查当前工作区是否允许安装本地插件。')
+  } catch (error) {
+    signal?.throwIfAborted()
+    // Never expose the command, configuration paths or CLI diagnostics in the dialog.
+    const { code, killed } = error as ExecFileException
+    if (code === 'EPERM' || code === 'EACCES' || code === 'ENOENT') {
+      throw new Error(`${stage}时无法启动 Codex CLI（${code}）。请确认 Codex CLI 可运行后重试。`)
+    }
+    if (killed) throw new Error(`Codex ${stage}超时，请稍后重试。`)
+    const status = typeof code === 'number' ? `（退出码 ${code}）` : ''
+    throw new Error(`Codex ${stage}失败${status}。请检查 Codex CLI 版本、配置和本地插件安装权限。`)
   }
 }
 

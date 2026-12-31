@@ -158,7 +158,8 @@ v1.2.1 及更早版本需先手动安装 v1.2.2 或此后的正式版。无需�
 | 现象 | 处理方法 |
 |---|---|
 | 找不到「连接 Codex…」 | 在系统托盘中打开桌宠图标菜单。Windows 可先展开任务栏隐藏图标。 |
-| 桌宠找不到 Codex | 确认本机已安装 Codex Desktop。Windows 也可将 `codex.exe` 所在目录加入 PATH 后重启桌宠。 |
+| 找不到可运行的 Codex CLI，或 Windows 拒绝启动 | 先打开一次 Codex Desktop，再重试。Windows 版桌宠依次检查 PATH、`%LOCALAPPDATA%\OpenAI\Codex\bin` 下的版本目录和商店安装目录，使用能返回 Codex 版本号的程序。也可将能运行 `codex.exe --version` 的目录加入 PATH 后重启桌宠。无需修改 WindowsApps 权限。 |
+| 注册本地插件市场或安装桌宠插件失败 | 根据提示的步骤和退出码，检查 `codex plugin marketplace add --help` 或 `codex plugin add --help` 是否可用，再核对 Codex 配置和本地插件安装权限。 |
 | 找不到 Node.js | 将 Node.js 安装目录加入 PATH，重启桌宠和 Codex。macOS 会额外检查 Homebrew 的常见安装位置。 |
 | 已显示额度，任务动画未触发 | 检查 Hooks 信任状态，重启 Codex 后新建本地会话。客户端版本、远程执行环境和管理员策略均可能影响事件投递。 |
 
